@@ -10,3 +10,5 @@ scratch/
 /working_plan.md
 # macOS folder metadata
 .DS_Store
+# Recordings, stored in OneDrive (see README.md)
+/data/
