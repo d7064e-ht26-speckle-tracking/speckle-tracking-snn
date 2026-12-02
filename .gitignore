@@ -8,3 +8,5 @@ scratch/
 /project_notes.md
 # Private working plan
 /working_plan.md
+# macOS folder metadata
+.DS_Store
