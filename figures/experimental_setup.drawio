@@ -1,0 +1,92 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="experimental-setup" name="Experimental setup">
+    <mxGraphModel dx="1000" dy="800" grid="0" page="1" pageScale="1" pageWidth="900" pageHeight="800" math="0" shadow="0" background="#FFFFFF">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="laser-beam" value="" style="shape=mxgraph.basic.polygon;polyCoords=[[0,0.9885],[0.1744,0.0978],[1,0],[0.1002,1]];polyline=0;html=1;fillColor=#5CC46A;fillOpacity=35;strokeColor=#2E9E44;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="319.2" y="339.7" width="115.8" height="261.8" as="geometry"/>
+        </mxCell>
+        <mxCell id="laser" value="" style="rounded=1;arcSize=10;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;rotation=14;" vertex="1" parent="1">
+          <mxGeometry x="287.3" y="598.1" width="44" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="laser-label" value="Laser" style="text;html=1;align=left;verticalAlign=middle;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="346" y="650" width="70" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="rest-position" value="" style="endArrow=none;html=1;dashed=1;strokeColor=#7F8C99;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="550" y="300" as="sourcePoint"/>
+            <mxPoint x="325" y="300" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="plate" value="" style="rounded=0;html=1;fillColor=#C9D1D9;strokeColor=#33414E;strokeWidth=2;rotation=-15;" vertex="1" parent="1">
+          <mxGeometry x="334" y="323.8" width="230" height="12" as="geometry"/>
+        </mxCell>
+        <mxCell id="plate-label" value="Plate" style="text;html=1;align=right;verticalAlign=middle;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="245" y="346" width="80" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="displacement" value="" style="endArrow=block;endFill=1;endSize=6;html=1;strokeColor=#C8442B;strokeWidth=2.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="350" y="301" as="sourcePoint"/>
+            <mxPoint x="350" y="349" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="distance-meter-lens" value="" style="rounded=0;html=1;fillColor=#A9C1D6;strokeColor=#4A7298;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="190" width="40" height="14" as="geometry"/>
+        </mxCell>
+        <mxCell id="distance-meter" value="" style="rounded=1;arcSize=8;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="315" y="110" width="70" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="distance-meter-label" value="Distance&lt;br&gt;meter" style="text;html=1;align=right;verticalAlign=middle;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="200" y="125" width="100" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell id="measuring-beam" value="" style="endArrow=none;html=1;dashed=1;strokeColor=#C8442B;strokeWidth=1.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="350" y="205" as="sourcePoint"/>
+            <mxPoint x="350" y="300" as="targetPoint"/>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="event-camera-lens" value="" style="rounded=0;html=1;fillColor=#A9C1D6;strokeColor=#4A7298;strokeWidth=2;rotation=-30;" vertex="1" parent="1">
+          <mxGeometry x="447.5" y="482.5" width="44" height="24" as="geometry"/>
+        </mxCell>
+        <mxCell id="event-camera" value="" style="rounded=1;arcSize=8;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;rotation=-30;" vertex="1" parent="1">
+          <mxGeometry x="450" y="500" width="80" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell id="event-camera-label" value="Event camera" style="text;html=1;align=left;verticalAlign=middle;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="546" y="500" width="130" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="oscilloscope" value="Oscilloscope" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="700" y="110" width="150" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="wave-generator" value="Wave&lt;br&gt;generator" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="700" y="260" width="150" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="pc" value="PC" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#E8F0F7;strokeColor=#4A7298;strokeWidth=2;fontColor=#14334D;fontSize=18;fontFamily=Helvetica;" vertex="1" parent="1">
+          <mxGeometry x="700" y="580" width="150" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="plate-mount" value="" style="ellipse;html=1;fillColor=#33414E;strokeColor=#33414E;" vertex="1" parent="1">
+          <mxGeometry x="549" y="289" width="22" height="22" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="cable-distance-meter" value="" style="endArrow=none;html=1;strokeColor=#33414E;strokeWidth=3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="distance-meter" target="oscilloscope">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cable-wave-generator" value="" style="endArrow=none;html=1;strokeColor=#33414E;strokeWidth=3;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="wave-generator" target="plate-mount">
+          <mxGeometry relative="1" as="geometry"/>
+        </mxCell>
+        <mxCell id="cable-event-camera" value="" style="endArrow=none;html=1;curved=1;strokeColor=#33414E;strokeWidth=3;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="event-camera" target="pc">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="542" y="620"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
