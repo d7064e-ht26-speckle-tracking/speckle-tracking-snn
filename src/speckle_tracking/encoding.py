@@ -48,7 +48,7 @@ def place_crop(
     ----------
     reference_crop — the crop in the reference recording's own coordinates.
     shift — the rows and columns by which the recording is shifted from the
-        reference, from alignment.estimate_camera_shift.
+        reference, from reference_matching.estimate_camera_shift.
     recording — the recording the crop is placed in.
     """
     rows, columns = shift

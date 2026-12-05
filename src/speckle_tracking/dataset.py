@@ -18,15 +18,14 @@ import numpy.typing as npt
 import torch
 from torch.utils.data import Dataset
 
-from speckle_tracking.alignment import estimate_camera_shift
 from speckle_tracking.encoding import Crop, cut_windows, encode_recording, place_crop
-from speckle_tracking.labels import (
-    SineLabel,
+from speckle_tracking.labels import SineLabel, make_sine_label
+from speckle_tracking.recordings import Recording, read_recording
+from speckle_tracking.reference_matching import (
+    estimate_camera_shift,
     half_cycle_map,
-    make_sine_label,
     match_sign,
 )
-from speckle_tracking.recordings import Recording, read_recording
 
 
 @dataclass(frozen=True)
