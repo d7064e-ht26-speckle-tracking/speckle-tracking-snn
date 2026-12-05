@@ -17,8 +17,8 @@ estimate_period_ms — the vibration period at which the event rate repeats best
 estimate_turning_point_ms — the time of the first turning point, where the
     event rate is lowest.
 match_sign — a recording's label, flipped if needed to agree with a reference.
-compare_with_reference — the camera shift between a recording and a reference,
-    and the correlation of their brightness patterns at that shift.
+compare_with_reference — the correlation of a recording's brightness pattern with
+    a reference's.
 half_cycle_map — where the plate gets brighter or darker as the label falls.
 """
 
@@ -27,7 +27,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import numpy.typing as npt
 
-from speckle_tracking.alignment import estimate_camera_shift, event_image, overlap
+from speckle_tracking.alignment import event_image, overlap
 from speckle_tracking.recordings import Recording
 
 # The distance sensor gives 1 V per mm, so 0.001 mm per mV.
@@ -148,45 +148,50 @@ def half_cycle_map(recording: Recording, label: SineLabel) -> npt.NDArray[np.flo
 
 
 def compare_with_reference(
-    recording: Recording, label: SineLabel, reference: Recording
-) -> tuple[tuple[int, int], float]:
-    """Return the camera shift from a reference recording and the patterns' correlation.
+    recording: Recording,
+    label: SineLabel,
+    reference_map: npt.NDArray[np.float64],
+    shift: tuple[int, int],
+) -> float:
+    """Return the correlation of a recording's half_cycle_map with a reference's.
 
-    The shift comes from the images of all events, which show where the plate is
-    whatever the sign. The correlation is that of the two half_cycle_map patterns
-    where they overlap at that shift; it is positive when the recording's label
-    falls in the same direction of motion as the reference's.
+    The correlation is taken where the two maps overlap at the camera shift; it is
+    positive when the recording's label falls in the same direction of motion as
+    the reference's.
 
-    Returns
-    -------
-    The shift in rows and columns, as a pixel at (y, x) in the reference is at
-    (y + rows, x + columns) in the recording, and the correlation coefficient.
+    Parameters
+    ----------
+    recording — the recording whose pattern is compared.
+    label — the recording's sine-wave label from make_sine_label.
+    reference_map — the reference's half_cycle_map, under the reference's own
+        make_sine_label.
+    shift — the rows and columns by which the recording is shifted from the
+        reference, from alignment.estimate_camera_shift.
     """
-    reference_label = make_sine_label(reference)
-    shift = estimate_camera_shift(recording, reference)
-
     pattern, reference_pattern = overlap(
-        half_cycle_map(recording, label),
-        half_cycle_map(reference, reference_label),
-        shift,
+        half_cycle_map(recording, label), reference_map, shift
     )
     correlation = np.corrcoef(pattern.ravel(), reference_pattern.ravel())[0, 1]
 
-    return shift, float(correlation)
+    return float(correlation)
 
 
 def match_sign(
-    label: SineLabel, recording: Recording, reference: Recording
+    label: SineLabel,
+    recording: Recording,
+    reference_map: npt.NDArray[np.float64],
+    shift: tuple[int, int],
 ) -> SineLabel:
     """Return the label, with its sign flipped if its pattern opposes the reference's.
 
     Flipping the sign adds pi to the phase phi. A label of the still plate, with an
-    amplitude of 0, is returned unchanged.
+    amplitude of 0, is returned unchanged. The reference_map and shift are as in
+    compare_with_reference.
     """
     if label.A == 0:
         return label
 
-    _, correlation = compare_with_reference(recording, label, reference)
+    correlation = compare_with_reference(recording, label, reference_map, shift)
     if correlation >= 0:
         return label
 

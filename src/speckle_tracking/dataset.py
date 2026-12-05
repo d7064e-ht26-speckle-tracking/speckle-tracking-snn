@@ -18,8 +18,14 @@ import numpy.typing as npt
 import torch
 from torch.utils.data import Dataset
 
+from speckle_tracking.alignment import estimate_camera_shift
 from speckle_tracking.encoding import Crop, cut_windows, encode_recording, place_crop
-from speckle_tracking.labels import SineLabel, make_sine_label, match_sign
+from speckle_tracking.labels import (
+    SineLabel,
+    half_cycle_map,
+    make_sine_label,
+    match_sign,
+)
 from speckle_tracking.recordings import Recording, read_recording
 
 
@@ -44,15 +50,16 @@ class EncodingSettings:
 def _encode_windows(
     recording: Recording,
     label: SineLabel,
-    reference: Recording,
+    shift: tuple[int, int],
     settings: EncodingSettings,
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.int64], npt.NDArray[np.float64]]:
     """Return a recording's windows of frames, step end times and displacement.
 
     The displacement is the label at the end of each time step, so that the events
-    in a frame all come before the displacement the model is asked for.
+    in a frame all come before the displacement the model is asked for. The shift
+    is the recording's camera shift from the reference.
     """
-    crop = place_crop(settings.reference_crop, recording, reference)
+    crop = place_crop(settings.reference_crop, shift, recording)
     frames, step_end_us = encode_recording(
         recording, crop, settings.step_us, settings.block_px
     )
@@ -101,6 +108,7 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         settings — the crop, time step, block size and window length.
         """
         reference = read_recording(folder / f"{reference_name}.aedat4")
+        reference_map = half_cycle_map(reference, make_sine_label(reference))
 
         frame_windows = []
         step_end_windows = []
@@ -109,9 +117,13 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         self.labels: dict[str, SineLabel] = {}
         for name in names:
             recording = read_recording(folder / f"{name}.aedat4")
-            label = match_sign(make_sine_label(recording), recording, reference)
+            # One shift places both the crop and the sign comparison.
+            shift = estimate_camera_shift(recording, reference)
+            label = match_sign(
+                make_sine_label(recording), recording, reference_map, shift
+            )
             frames, step_end_us, displacement = _encode_windows(
-                recording, label, reference, settings
+                recording, label, shift, settings
             )
             self.labels[name] = label
             frame_windows.append(frames)

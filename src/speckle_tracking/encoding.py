@@ -18,7 +18,6 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from speckle_tracking.alignment import estimate_camera_shift
 from speckle_tracking.recordings import Recording
 
 
@@ -41,10 +40,18 @@ class Crop:
 
 
 def place_crop(
-    reference_crop: Crop, recording: Recording, reference: Recording
+    reference_crop: Crop, shift: tuple[int, int], recording: Recording
 ) -> Crop:
-    """Return the crop that shows the scene of reference_crop in another recording."""
-    rows, columns = estimate_camera_shift(recording, reference)
+    """Return the crop that shows the scene of reference_crop in another recording.
+
+    Parameters
+    ----------
+    reference_crop — the crop in the reference recording's own coordinates.
+    shift — the rows and columns by which the recording is shifted from the
+        reference, from alignment.estimate_camera_shift.
+    recording — the recording the crop is placed in.
+    """
+    rows, columns = shift
     crop = Crop(
         top=reference_crop.top + rows,
         left=reference_crop.left + columns,
