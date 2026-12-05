@@ -108,6 +108,12 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         all_displacement = np.concatenate(displacement_windows).astype(np.float32)
         self.displacement = torch.from_numpy(all_displacement)
 
+    @property
+    def frame_shape(self) -> tuple[int, int, int]:
+        """Return the channels, rows and columns of one frame."""
+        _, _, channels, rows, columns = self.frames.shape
+        return channels, rows, columns
+
     def __len__(self) -> int:
         """Return the number of windows."""
         return len(self.frames)

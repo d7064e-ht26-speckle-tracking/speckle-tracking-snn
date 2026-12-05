@@ -55,7 +55,7 @@ def main() -> None:
     training_batches = DataLoader(training, batch_size=config.batch_size, shuffle=True)
     validation_batches = DataLoader(validation, batch_size=config.batch_size)
 
-    model = ConvSNN()
+    model = ConvSNN(training.frame_shape)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
 
     with (output_folder / "losses.csv").open("w", newline="") as losses_file:

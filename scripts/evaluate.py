@@ -60,7 +60,7 @@ def main() -> None:
     dataset = WindowDataset(
         config.data_folder, names, config.reference, config.encoding
     )
-    model = ConvSNN()
+    model = ConvSNN(dataset.frame_shape)
     model.load_state_dict(torch.load(run_folder / "model.pt"))
 
     predicted = _predict(model, dataset, config.batch_size)

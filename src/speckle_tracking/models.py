@@ -24,14 +24,13 @@ class ConvSNN(nn.Module):
     every time step. Every layer's membrane decay rate beta is learned.
     """
 
-    def __init__(
-        self, input_shape: tuple[int, int, int] = (2, 32, 72), beta: float = 0.9
-    ) -> None:
+    def __init__(self, input_shape: tuple[int, int, int], beta: float = 0.9) -> None:
         """Build the layers.
 
         Parameters
         ----------
-        input_shape — the channels, rows and columns of one frame.
+        input_shape — the channels, rows and columns of one frame, such as
+            WindowDataset.frame_shape.
         beta — the starting membrane decay rate per time step of every layer.
         """
         super().__init__()
