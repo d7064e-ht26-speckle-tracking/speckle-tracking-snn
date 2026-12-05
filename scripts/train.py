@@ -3,9 +3,10 @@
 Usage, from the repo root:
 uv run scripts/train.py configs/run_first_pipeline.toml
 
-The outputs go to runs/<run name>/: a copy of the run file, the losses per epoch
-(losses.csv, RMSE in µm), and the trained model's weights (model.pt). A run
-whose folder already exists is refused, so that no earlier run is overwritten.
+The outputs go to runs/<run name>/: copies of the run file and of its split file,
+the losses per epoch (losses.csv, RMSE in µm), and the trained model's weights
+(model.pt). A run whose folder already exists is refused, so that no earlier run
+is overwritten.
 """
 
 import argparse
@@ -43,6 +44,8 @@ def main() -> None:
     output_folder = RUNS_FOLDER / config.name
     output_folder.mkdir(parents=True, exist_ok=False)
     shutil.copy(run_file, output_folder / run_file.name)
+    # Evaluation reads this copy, so later edits to the split file don't change it.
+    shutil.copy(config.split_file, output_folder / config.split_file.name)
 
     torch.manual_seed(config.seed)
     split = read_split(config.split_file)

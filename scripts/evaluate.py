@@ -54,9 +54,11 @@ def main() -> None:
     run_folder: Path = arguments.run_folder
 
     config = read_run_config(run_folder / f"{run_folder.name}.toml")
-    names = getattr(read_split(config.split_file), arguments.set)
+    # The copy saved at training time, the split the model was trained with.
+    split_file = run_folder / config.split_file.name
+    names = getattr(read_split(split_file), arguments.set)
     if not names:
-        raise SystemExit(f"The split {config.split_file} has no {arguments.set} set")
+        raise SystemExit(f"The split {split_file} has no {arguments.set} set")
     dataset = WindowDataset(
         config.data_folder, names, config.reference, config.encoding
     )
