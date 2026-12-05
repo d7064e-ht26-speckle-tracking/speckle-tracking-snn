@@ -14,8 +14,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from speckle_tracking.dataset import EncodingSettings
-from speckle_tracking.encoding import Crop
+from speckle_tracking.encoding import Crop, EncodingSettings
 
 
 @dataclass(frozen=True)

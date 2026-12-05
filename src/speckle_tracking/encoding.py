@@ -8,6 +8,7 @@ smaller.
 Public API
 ----------
 Crop — a rectangle of pixels on the sensor.
+EncodingSettings — the crop, time step, block size and window length.
 place_crop — a crop fixed in the reference, moved to the same scene in a recording.
 encode_recording — a recording's event-count frames and the end time of each step.
 cut_windows — consecutive, non-overlapping windows of any per-step values.
@@ -37,6 +38,24 @@ class Crop:
     left: int
     height: int
     width: int
+
+
+@dataclass(frozen=True)
+class EncodingSettings:
+    """How recordings are encoded into windows.
+
+    Attributes
+    ----------
+    reference_crop — the crop in the reference recording's own coordinates.
+    step_us — the length of one time step in microseconds.
+    block_px — the side of the square blocks of pixels that are summed.
+    window_steps — the number of time steps in one window.
+    """
+
+    reference_crop: Crop
+    step_us: int
+    block_px: int
+    window_steps: int
 
 
 def place_crop(

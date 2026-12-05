@@ -5,12 +5,10 @@ dataset is built, and all windows are kept in memory.
 
 Public API
 ----------
-EncodingSettings — the crop, time step, block size and window length.
 WindowDataset — the windows of frames and labels from a list of recordings.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +16,12 @@ import numpy.typing as npt
 import torch
 from torch.utils.data import Dataset
 
-from speckle_tracking.encoding import Crop, cut_windows, encode_recording, place_crop
+from speckle_tracking.encoding import (
+    EncodingSettings,
+    cut_windows,
+    encode_recording,
+    place_crop,
+)
 from speckle_tracking.labels import SineLabel, make_sine_label
 from speckle_tracking.recordings import Recording, read_recording
 from speckle_tracking.reference_matching import (
@@ -26,24 +29,6 @@ from speckle_tracking.reference_matching import (
     half_cycle_map,
     match_sign,
 )
-
-
-@dataclass(frozen=True)
-class EncodingSettings:
-    """How recordings are encoded into windows.
-
-    Attributes
-    ----------
-    reference_crop — the crop in the reference recording's own coordinates.
-    step_us — the length of one time step in microseconds.
-    block_px — the side of the square blocks of pixels that are summed.
-    window_steps — the number of time steps in one window.
-    """
-
-    reference_crop: Crop
-    step_us: int
-    block_px: int
-    window_steps: int
 
 
 def _encode_windows(
