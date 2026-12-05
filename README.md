@@ -12,3 +12,9 @@ which Git ignores.
 Install [uv](https://docs.astral.sh/uv/), then run `uv sync` in the repo
 root. It creates the Python environment in `.venv/` with the versions
 pinned in `uv.lock`.
+
+## Code
+
+[docs/pipeline.md](docs/pipeline.md) shows how the files in
+`src/speckle_tracking/` and `scripts/` fit together, from the recordings to a
+trained model and its evaluation.
