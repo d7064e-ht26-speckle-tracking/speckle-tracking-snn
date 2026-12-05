@@ -19,7 +19,7 @@ import torch
 from torch.utils.data import Dataset
 
 from speckle_tracking.encoding import Crop, cut_windows, encode_recording, place_crop
-from speckle_tracking.labels import make_sine_label, match_sign
+from speckle_tracking.labels import SineLabel, make_sine_label, match_sign
 from speckle_tracking.recordings import Recording, read_recording
 
 
@@ -42,10 +42,12 @@ class EncodingSettings:
 
 
 def _encode_windows(
-    recording: Recording, reference: Recording, settings: EncodingSettings
+    recording: Recording,
+    label: SineLabel,
+    reference: Recording,
+    settings: EncodingSettings,
 ) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64]]:
     """Return a recording's frame windows and displacement windows."""
-    label = match_sign(make_sine_label(recording), recording, reference)
     crop = place_crop(settings.reference_crop, recording, reference)
     frames, displacement = encode_recording(
         recording, label, crop, settings.step_us, settings.block_px
@@ -65,6 +67,7 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
     frames — the frames of every window, stacked along the first axis.
     displacement — the displacement of every window, stacked along the first axis.
     window_recordings — the name of the recording that each window comes from.
+    labels — each recording's sine-wave label, with its sign matched, by name.
     """
 
     def __init__(
@@ -89,9 +92,14 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         frame_windows = []
         displacement_windows = []
         self.window_recordings: list[str] = []
+        self.labels: dict[str, SineLabel] = {}
         for name in names:
             recording = read_recording(folder / f"{name}.aedat4")
-            frames, displacement = _encode_windows(recording, reference, settings)
+            label = match_sign(make_sine_label(recording), recording, reference)
+            frames, displacement = _encode_windows(
+                recording, label, reference, settings
+            )
+            self.labels[name] = label
             frame_windows.append(frames)
             displacement_windows.append(displacement)
             self.window_recordings += [name] * len(frames)

@@ -11,6 +11,7 @@ Crop — a rectangle of pixels on the sensor.
 place_crop — a crop fixed in the reference, moved to the same scene in a recording.
 encode_recording — a recording's event-count frames and its label at each step.
 cut_windows — consecutive, non-overlapping windows of frames and labels.
+window_step_times — the time in the recording of each step of each window.
 """
 
 from dataclasses import dataclass
@@ -139,3 +140,22 @@ def cut_windows(
     displacement_windows = displacement[:kept_steps].reshape(windows, window_steps)
 
     return frame_windows, displacement_windows
+
+
+def window_step_times(
+    windows: int, window_steps: int, step_us: int
+) -> npt.NDArray[np.int64]:
+    """Return the end time of each step of the windows cut from one recording.
+
+    The windows are those of cut_windows: consecutive and starting at the
+    recording's first time step, so step j of window k ends at
+    (k * window_steps + j + 1) * step_us.
+
+    Returns
+    -------
+    Times in microseconds since the recording's first event, with shape
+    (windows, window_steps).
+    """
+    window_index = np.arange(windows, dtype=np.int64)[:, None]
+    step_index = np.arange(window_steps, dtype=np.int64)[None, :]
+    return (window_index * window_steps + step_index + 1) * step_us
