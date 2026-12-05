@@ -46,13 +46,23 @@ def _encode_windows(
     label: SineLabel,
     reference: Recording,
     settings: EncodingSettings,
-) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64]]:
-    """Return a recording's frame windows and displacement windows."""
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.int64], npt.NDArray[np.float64]]:
+    """Return a recording's windows of frames, step end times and displacement.
+
+    The displacement is the label at the end of each time step, so that the events
+    in a frame all come before the displacement the model is asked for.
+    """
     crop = place_crop(settings.reference_crop, recording, reference)
-    frames, displacement = encode_recording(
-        recording, label, crop, settings.step_us, settings.block_px
+    frames, step_end_us = encode_recording(
+        recording, crop, settings.step_us, settings.block_px
     )
-    return cut_windows(frames, displacement, settings.window_steps)
+    displacement = label.displacement(step_end_us)
+
+    return (
+        cut_windows(frames, settings.window_steps),
+        cut_windows(step_end_us, settings.window_steps),
+        cut_windows(displacement, settings.window_steps),
+    )
 
 
 class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
@@ -67,6 +77,9 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
     frames — the frames of every window, stacked along the first axis.
     displacement — the displacement of every window, stacked along the first axis.
     window_recordings — the name of the recording that each window comes from.
+    step_end_us — the end time of each time step of every window, in microseconds
+        since the first event of the window's recording, with shape (windows,
+        time steps).
     labels — each recording's sine-wave label, with its sign matched, by name.
     """
 
@@ -90,21 +103,24 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         reference = read_recording(folder / f"{reference_name}.aedat4")
 
         frame_windows = []
+        step_end_windows = []
         displacement_windows = []
         self.window_recordings: list[str] = []
         self.labels: dict[str, SineLabel] = {}
         for name in names:
             recording = read_recording(folder / f"{name}.aedat4")
             label = match_sign(make_sine_label(recording), recording, reference)
-            frames, displacement = _encode_windows(
+            frames, step_end_us, displacement = _encode_windows(
                 recording, label, reference, settings
             )
             self.labels[name] = label
             frame_windows.append(frames)
+            step_end_windows.append(step_end_us)
             displacement_windows.append(displacement)
             self.window_recordings += [name] * len(frames)
 
         self.frames = torch.from_numpy(np.concatenate(frame_windows))
+        self.step_end_us = np.concatenate(step_end_windows)
         all_displacement = np.concatenate(displacement_windows).astype(np.float32)
         self.displacement = torch.from_numpy(all_displacement)
 

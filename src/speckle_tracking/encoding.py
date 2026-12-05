@@ -9,9 +9,8 @@ Public API
 ----------
 Crop — a rectangle of pixels on the sensor.
 place_crop — a crop fixed in the reference, moved to the same scene in a recording.
-encode_recording — a recording's event-count frames and its label at each step.
-cut_windows — consecutive, non-overlapping windows of frames and labels.
-window_step_times — the time in the recording of each step of each window.
+encode_recording — a recording's event-count frames and the end time of each step.
+cut_windows — consecutive, non-overlapping windows of any per-step values.
 """
 
 from dataclasses import dataclass
@@ -20,7 +19,6 @@ import numpy as np
 import numpy.typing as npt
 
 from speckle_tracking.alignment import estimate_camera_shift
-from speckle_tracking.labels import SineLabel
 from speckle_tracking.recordings import Recording
 
 
@@ -64,18 +62,16 @@ def place_crop(
 
 
 def encode_recording(
-    recording: Recording, label: SineLabel, crop: Crop, step_us: int, block_px: int
-) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64]]:
-    """Return a recording's event-count frames and its label at the end of each step.
+    recording: Recording, crop: Crop, step_us: int, block_px: int
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.int64]]:
+    """Return a recording's event-count frames and the end time of each time step.
 
-    The label is taken at the end of each time step, so that the events in a frame
-    all come before the displacement the model is asked for. Events after the last
-    whole time step are left out.
+    The events in a frame all come before the end of its time step, the time at
+    which the label is taken. Events after the last whole time step are left out.
 
     Parameters
     ----------
     recording — the recording to encode.
-    label — the recording's sine-wave label, with its sign matched.
     crop — the pixels to keep, in this recording's own coordinates.
     step_us — the length of one time step in microseconds.
     block_px — the side of the square blocks of pixels that are summed; it must
@@ -85,7 +81,7 @@ def encode_recording(
     -------
     The frames, with shape (time steps, 2, crop height / block_px, crop width /
     block_px), where channel 0 counts OFF events and channel 1 ON events; and the
-    displacement in mm at the end of each time step.
+    end time of each time step in microseconds since the recording's first event.
     """
     if crop.height % block_px or crop.width % block_px:
         raise ValueError(f"Block size {block_px} does not divide the crop {crop}")
@@ -112,50 +108,28 @@ def encode_recording(
     counts = np.bincount(flat_index, minlength=int(np.prod(shape)))
     frames = counts.reshape(shape).astype(np.float32)
 
-    step_ends_us = (np.arange(steps, dtype=np.int64) + 1) * step_us
-    displacement = label.displacement(step_ends_us)
+    step_end_us = (np.arange(steps, dtype=np.int64) + 1) * step_us
 
-    return frames, displacement
+    return frames, step_end_us
 
 
-def cut_windows(
-    frames: npt.NDArray[np.float32],
-    displacement: npt.NDArray[np.float64],
-    window_steps: int,
-) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64]]:
-    """Return consecutive, non-overlapping windows of frames and their labels.
+def cut_windows[T: np.generic](
+    values: npt.NDArray[T], window_steps: int
+) -> npt.NDArray[T]:
+    """Return consecutive, non-overlapping windows of values given per time step.
 
     Steps after the last whole window are left out.
 
+    Parameters
+    ----------
+    values — one value or array per time step along the first axis, such as the
+        frames, the step end times or the displacement.
+    window_steps — the number of time steps in one window.
+
     Returns
     -------
-    The frame windows, with shape (windows, window_steps, 2, rows, columns), and
-    the displacement windows, with shape (windows, window_steps).
+    The windows, with shape (windows, window_steps, *values.shape[1:]).
     """
-    windows = len(frames) // window_steps
+    windows = len(values) // window_steps
     kept_steps = windows * window_steps
-    frame_windows = frames[:kept_steps].reshape(
-        windows, window_steps, *frames.shape[1:]
-    )
-    displacement_windows = displacement[:kept_steps].reshape(windows, window_steps)
-
-    return frame_windows, displacement_windows
-
-
-def window_step_times(
-    windows: int, window_steps: int, step_us: int
-) -> npt.NDArray[np.int64]:
-    """Return the end time of each step of the windows cut from one recording.
-
-    The windows are those of cut_windows: consecutive and starting at the
-    recording's first time step, so step j of window k ends at
-    (k * window_steps + j + 1) * step_us.
-
-    Returns
-    -------
-    Times in microseconds since the recording's first event, with shape
-    (windows, window_steps).
-    """
-    window_index = np.arange(windows, dtype=np.int64)[:, None]
-    step_index = np.arange(window_steps, dtype=np.int64)[None, :]
-    return (window_index * window_steps + step_index + 1) * step_us
+    return values[:kept_steps].reshape(windows, window_steps, *values.shape[1:])

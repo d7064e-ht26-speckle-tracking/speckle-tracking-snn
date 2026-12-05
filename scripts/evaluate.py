@@ -18,7 +18,6 @@ import numpy as np
 import torch
 
 from speckle_tracking.dataset import WindowDataset
-from speckle_tracking.encoding import window_step_times
 from speckle_tracking.metrics import amplitude_and_phase_error, rmse
 from speckle_tracking.models import ConvSNN
 from speckle_tracking.run_config import read_run_config
@@ -75,11 +74,7 @@ def main() -> None:
         in_recording = window_recordings == name
         recording_predicted = predicted[in_recording][after_warmup].ravel()
         recording_target = target[in_recording][after_warmup].ravel()
-        times = window_step_times(
-            int(in_recording.sum()),
-            config.encoding.window_steps,
-            config.encoding.step_us,
-        )[after_warmup].ravel()
+        times = dataset.step_end_us[in_recording][after_warmup].ravel()
 
         amplitude_error, phase_lag = amplitude_and_phase_error(
             times, recording_predicted, dataset.labels[name]
