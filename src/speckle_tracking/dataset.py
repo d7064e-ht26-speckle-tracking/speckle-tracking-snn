@@ -1,0 +1,109 @@
+"""PyTorch dataset of encoded windows from a set of recordings.
+
+Each recording is read, labeled, encoded and cut into windows once, when the
+dataset is built, and all windows are kept in memory.
+
+Public API
+----------
+EncodingSettings — the crop, time step, block size and window length.
+WindowDataset — the windows of frames and labels from a list of recordings.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+import torch
+from torch.utils.data import Dataset
+
+from speckle_tracking.encoding import Crop, cut_windows, encode_recording, place_crop
+from speckle_tracking.labels import make_sine_label, match_sign
+from speckle_tracking.recordings import Recording, read_recording
+
+
+@dataclass(frozen=True)
+class EncodingSettings:
+    """How recordings are encoded into windows.
+
+    Attributes
+    ----------
+    reference_crop — the crop in the reference recording's own coordinates.
+    step_us — the length of one time step in microseconds.
+    block_px — the side of the square blocks of pixels that are summed.
+    window_steps — the number of time steps in one window.
+    """
+
+    reference_crop: Crop
+    step_us: int
+    block_px: int
+    window_steps: int
+
+
+def _encode_windows(
+    recording: Recording, reference: Recording, settings: EncodingSettings
+) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float64]]:
+    """Return a recording's frame windows and displacement windows."""
+    label = match_sign(make_sine_label(recording), recording, reference)
+    crop = place_crop(settings.reference_crop, recording, reference)
+    frames, displacement = encode_recording(
+        recording, label, crop, settings.step_us, settings.block_px
+    )
+    return cut_windows(frames, displacement, settings.window_steps)
+
+
+class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
+    """The windows of event-count frames and displacement labels of some recordings.
+
+    Each item is a pair of tensors: the frames of one window, with shape
+    (time steps, 2, rows, columns), where channel 0 counts OFF events and
+    channel 1 ON events; and the displacement in mm at the end of each time step.
+
+    Attributes
+    ----------
+    frames — the frames of every window, stacked along the first axis.
+    displacement — the displacement of every window, stacked along the first axis.
+    window_recordings — the name of the recording that each window comes from.
+    """
+
+    def __init__(
+        self,
+        folder: Path,
+        names: Sequence[str],
+        reference_name: str,
+        settings: EncodingSettings,
+    ) -> None:
+        """Read, label, encode and cut into windows the named recordings.
+
+        Parameters
+        ----------
+        folder — the folder that holds the .aedat4 files.
+        names — the recordings to include, without the .aedat4 extension.
+        reference_name — the recording that sets the sign of every label and the
+            position of the crop.
+        settings — the crop, time step, block size and window length.
+        """
+        reference = read_recording(folder / f"{reference_name}.aedat4")
+
+        frame_windows = []
+        displacement_windows = []
+        self.window_recordings: list[str] = []
+        for name in names:
+            recording = read_recording(folder / f"{name}.aedat4")
+            frames, displacement = _encode_windows(recording, reference, settings)
+            frame_windows.append(frames)
+            displacement_windows.append(displacement)
+            self.window_recordings += [name] * len(frames)
+
+        self.frames = torch.from_numpy(np.concatenate(frame_windows))
+        all_displacement = np.concatenate(displacement_windows).astype(np.float32)
+        self.displacement = torch.from_numpy(all_displacement)
+
+    def __len__(self) -> int:
+        """Return the number of windows."""
+        return len(self.frames)
+
+    def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the frames and the displacement of one window."""
+        return self.frames[index], self.displacement[index]
