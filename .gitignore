@@ -12,3 +12,7 @@ scratch/
 .DS_Store
 # Recordings, stored in OneDrive (see README.md)
 /data/
+# Python environment created by uv
+.venv/
+# Bytecode that Python caches when it imports a module
+__pycache__/

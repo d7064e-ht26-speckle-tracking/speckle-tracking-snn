@@ -1,0 +1,13 @@
+[project]
+name = "speckle-tracking"
+version = "0.1.0"
+description = "Surface displacement from laser speckle events with a spiking neural network"
+requires-python = ">=3.13"
+dependencies = [
+    "dv-processing>=2.1.1",
+    "numpy>=2.5.5",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.13.0"]
+build-backend = "uv_build"
