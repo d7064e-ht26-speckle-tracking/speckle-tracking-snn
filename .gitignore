@@ -16,3 +16,5 @@ scratch/
 .venv/
 # Bytecode that Python caches when it imports a module
 __pycache__/
+# Trained models and training logs, written by scripts/train.py
+runs/
