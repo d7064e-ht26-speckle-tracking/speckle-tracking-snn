@@ -26,9 +26,8 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 import numpy.typing as npt
-from scipy.ndimage import gaussian_filter
-from scipy.signal import correlate
 
+from speckle_tracking.alignment import estimate_camera_shift, event_image, overlap
 from speckle_tracking.recordings import Recording
 
 # The distance sensor gives 1 V per mm, so 0.001 mm per mV.
@@ -37,9 +36,6 @@ _SENSOR_MM_PER_MV = 1e-3
 # The period search covers the noted period plus or minus 4 percent.
 _PERIOD_SEARCH_RANGE = 0.04
 _PERIOD_SEARCH_STEPS = 1601
-
-# Smoothing wider than the speckle grains, so the broad brightness pattern remains.
-_SMOOTHING_PX = 12  # pixels
 
 
 @dataclass(frozen=True)
@@ -136,16 +132,6 @@ def make_sine_label(recording: Recording) -> SineLabel:
     return SineLabel(f=f, A=A, phi=float(phi))
 
 
-def _event_image(
-    recording: Recording, weights: npt.NDArray[np.float64]
-) -> npt.NDArray[np.float64]:
-    """Return the smoothed sum of the event weights at each pixel, rows by columns."""
-    width, height = recording.sensor_size
-    image = np.zeros((height, width))
-    np.add.at(image, (recording.y, recording.x), weights)
-    return gaussian_filter(image, _SMOOTHING_PX)
-
-
 def half_cycle_map(recording: Recording, label: SineLabel) -> npt.NDArray[np.float64]:
     """Return where the plate gets brighter (positive) or darker as the label falls.
 
@@ -158,42 +144,7 @@ def half_cycle_map(recording: Recording, label: SineLabel) -> npt.NDArray[np.flo
     brightness_sign = np.where(recording.polarity == 1, 1.0, -1.0)
     weights = np.where(is_falling, brightness_sign, -brightness_sign)
 
-    return _event_image(recording, weights)
-
-
-def _estimate_shift(
-    image: npt.NDArray[np.float64], reference_image: npt.NDArray[np.float64]
-) -> tuple[int, int]:
-    """Return the rows and columns by which the image is shifted from the reference.
-
-    A pixel at (y, x) in the reference is at (y + rows, x + columns) in the image.
-    """
-    similarity = correlate(
-        image - image.mean(), reference_image - reference_image.mean(), method="fft"
-    )
-    peak_row, peak_column = np.unravel_index(np.argmax(similarity), similarity.shape)
-    rows = int(peak_row) - (reference_image.shape[0] - 1)
-    columns = int(peak_column) - (reference_image.shape[1] - 1)
-
-    return rows, columns
-
-
-def _overlap(
-    image: npt.NDArray[np.float64],
-    reference_image: npt.NDArray[np.float64],
-    shift: tuple[int, int],
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Return the parts of the image and the reference that show the same scene."""
-    rows, columns = shift
-    height, width = image.shape
-    image_part = image[
-        max(rows, 0) : height + min(rows, 0), max(columns, 0) : width + min(columns, 0)
-    ]
-    reference_part = reference_image[
-        max(-rows, 0) : height - max(rows, 0),
-        max(-columns, 0) : width - max(columns, 0),
-    ]
-    return image_part, reference_part
+    return event_image(recording, weights)
 
 
 def compare_with_reference(
@@ -212,14 +163,9 @@ def compare_with_reference(
     (y + rows, x + columns) in the recording, and the correlation coefficient.
     """
     reference_label = make_sine_label(reference)
-    every_event = np.ones(len(recording.t))
-    every_reference_event = np.ones(len(reference.t))
-    shift = _estimate_shift(
-        _event_image(recording, every_event),
-        _event_image(reference, every_reference_event),
-    )
+    shift = estimate_camera_shift(recording, reference)
 
-    pattern, reference_pattern = _overlap(
+    pattern, reference_pattern = overlap(
         half_cycle_map(recording, label),
         half_cycle_map(reference, reference_label),
         shift,
