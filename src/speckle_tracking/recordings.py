@@ -2,8 +2,10 @@
 
 Public API
 ----------
-Recording — the events of one recording and the vibration values noted for it.
-read_recording — read the events of one .aedat4 file into a Recording.
+Recording — the events and mean frame of one recording and the vibration values
+    noted for it.
+read_recording — read the events and mean frame of one .aedat4 file into a
+    Recording.
 parse_filename — the noted period and peak-to-peak voltage in a recording's name.
 list_recordings — the .aedat4 files in a folder, sorted by name.
 """
@@ -23,7 +25,7 @@ _FILENAME_PATTERN = re.compile(r"T_(?P<period>[\d.]+)_V_(?P<voltage>[\d.]+)")
 
 @dataclass(frozen=True)
 class Recording:
-    """The events of one recording and the vibration values noted for it.
+    """The events and mean frame of one recording, and its noted vibration values.
 
     Attributes
     ----------
@@ -33,6 +35,8 @@ class Recording:
     y — event pixel rows, from 0 to the sensor height minus 1.
     polarity — 1 for an ON event (brighter), 0 for an OFF event (darker).
     sensor_size — the sensor's width and height in pixels.
+    mean_frame — the mean of the recording's APS frames, the camera's ordinary
+        brightness images, averaged over the color channels, rows by columns.
     noted_period_ms — the vibration period noted in the filename, in ms.
     noted_peak_to_peak_mv — the sensor's peak-to-peak voltage noted in the
         filename, in mV.
@@ -44,6 +48,7 @@ class Recording:
     y: npt.NDArray[np.int16]
     polarity: npt.NDArray[np.int8]
     sensor_size: tuple[int, int]
+    mean_frame: npt.NDArray[np.float64]
     noted_period_ms: float
     noted_peak_to_peak_mv: float
 
@@ -69,11 +74,25 @@ def parse_filename(name: str) -> tuple[float, float]:
     return float(match["period"]), float(match["voltage"])
 
 
+def _read_mean_frame(reader: dv.io.MonoCameraRecording) -> npt.NDArray[np.float64]:
+    """Return the mean of a recording's APS frames, averaged over color channels."""
+    frames = []
+    while reader.isRunning("frames"):
+        frame = reader.getNextFrame()
+        if frame is not None:
+            frames.append(frame.image)
+
+    mean_color_frame = np.mean(frames, axis=0)  # rows, columns, colors
+    return mean_color_frame.mean(axis=2)
+
+
 def read_recording(path: Path) -> Recording:
-    """Read the events of one .aedat4 file; its frames and IMU data are skipped."""
+    """Read the events and mean APS frame of one .aedat4 file; IMU data is skipped."""
     reader = dv.io.MonoCameraRecording(str(path))
     if not reader.isEventStreamAvailable():
         raise ValueError(f"Recording {path} has no event stream")
+    if not reader.isFrameStreamAvailable():
+        raise ValueError(f"Recording {path} has no frame stream")
 
     batches = []
     while reader.isRunning():
@@ -81,6 +100,7 @@ def read_recording(path: Path) -> Recording:
         if batch is not None:
             batches.append(batch.numpy())
     events = np.concatenate(batches)
+    mean_frame = _read_mean_frame(reader)
 
     timestamps = events["timestamp"]
     t = timestamps - timestamps[0]
@@ -93,6 +113,7 @@ def read_recording(path: Path) -> Recording:
         y=events["y"],
         polarity=events["polarity"],
         sensor_size=reader.getEventResolution(),
+        mean_frame=mean_frame,
         noted_period_ms=noted_period_ms,
         noted_peak_to_peak_mv=noted_peak_to_peak_mv,
     )

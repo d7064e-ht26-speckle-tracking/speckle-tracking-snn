@@ -1,9 +1,8 @@
 """Matching a recording to the reference recording, in position and in sign.
 
 The camera was moved between recordings, so the plate is at different pixels in
-different recordings. The shift between two recordings is found by
-cross-correlating their smoothed images of all events, which show where the plate
-is.
+different recordings. The shift between two recordings is the one at which their
+mean APS frames, which show the scene, agree best where they overlap.
 
 The events give a recording's turning points but not which of the two is the
 positive one. In each half cycle, one part of the plate gets brighter while
@@ -14,7 +13,7 @@ overlap at the camera shift.
 Public API
 ----------
 event_image — the smoothed sum of event weights at each pixel.
-estimate_camera_shift — the shift of a recording's image from a reference's.
+estimate_camera_shift — the shift of a recording's scene from a reference's.
 overlap — the parts of two images that show the same scene at a given shift.
 half_cycle_map — where the plate gets brighter or darker as the label falls.
 compare_with_reference — the correlation of a recording's brightness pattern with
@@ -35,6 +34,9 @@ from speckle_tracking.recordings import Recording
 # Smoothing wider than the speckle grains, so the broad brightness pattern remains.
 _SMOOTHING_PX = 12  # pixels
 
+# The largest camera shift searched for, in rows and in columns.
+_MAX_SHIFT_PX = 40  # pixels
+
 
 def event_image(
     recording: Recording, weights: npt.NDArray[np.float64]
@@ -52,23 +54,70 @@ def event_image(
     return gaussian_filter(image, _SMOOTHING_PX)
 
 
+def _overlap_correlation(
+    image: npt.NDArray[np.float64],
+    reference_image: npt.NDArray[np.float64],
+    max_shift: int,
+) -> npt.NDArray[np.float64]:
+    """Return the correlation coefficient of two images' overlap at each shift.
+
+    Element [k + max_shift, l + max_shift] is the correlation coefficient of
+    image[y + k, x + l] and reference_image[y, x] over the pixels where both
+    exist. With a and b the two images minus their means, it is
+
+        r = (sum ab - sum a sum b / n) / sqrt((sum a^2 - (sum a)^2 / n)
+            (sum b^2 - (sum b)^2 / n)),
+
+    each sum taken over the n pixels of the overlap. Each sum is a
+    cross-correlation, computed with FFTs, so all shifts take about as long as one.
+
+    Parameters
+    ----------
+    image — an image of the recording, rows by columns.
+    reference_image — an image of the reference, of the same size.
+    max_shift — the largest shift in rows and in columns, in pixels.
+    """
+    # Subtracting the means keeps the sums small, so the FFT results stay precise.
+    a = image - image.mean()
+    b = reference_image - reference_image.mean()
+    ones = np.ones_like(a)
+
+    # A full cross-correlation holds the shift (0, 0) at [H - 1, W - 1].
+    height, width = image.shape
+    searched = np.s_[
+        height - 1 - max_shift : height + max_shift,
+        width - 1 - max_shift : width + max_shift,
+    ]
+    n = correlate(ones, ones, method="fft")[searched]
+    sum_a = correlate(a, ones, method="fft")[searched]
+    sum_b = correlate(ones, b, method="fft")[searched]
+    sum_aa = correlate(a**2, ones, method="fft")[searched]
+    sum_bb = correlate(ones, b**2, method="fft")[searched]
+    sum_ab = correlate(a, b, method="fft")[searched]
+
+    covariance = sum_ab - sum_a * sum_b / n
+    variance_a = sum_aa - sum_a**2 / n
+    variance_b = sum_bb - sum_b**2 / n
+    r = covariance / np.sqrt(variance_a * variance_b)
+    return r
+
+
 def estimate_camera_shift(
     recording: Recording, reference: Recording
 ) -> tuple[int, int]:
     """Return the rows and columns by which a recording is shifted from a reference.
 
     A pixel at (y, x) in the reference shows the same scene as the pixel at
-    (y + rows, x + columns) in the recording.
+    (y + rows, x + columns) in the recording. The shift is the one, within
+    _MAX_SHIFT_PX in each direction, at which the mean APS frames' overlap has the
+    highest correlation coefficient.
     """
-    image = event_image(recording, np.ones(len(recording.t)))
-    reference_image = event_image(reference, np.ones(len(reference.t)))
-
-    similarity = correlate(
-        image - image.mean(), reference_image - reference_image.mean(), method="fft"
+    correlation = _overlap_correlation(
+        recording.mean_frame, reference.mean_frame, _MAX_SHIFT_PX
     )
-    peak_row, peak_column = np.unravel_index(np.argmax(similarity), similarity.shape)
-    rows = int(peak_row) - (reference_image.shape[0] - 1)
-    columns = int(peak_column) - (reference_image.shape[1] - 1)
+    peak_row, peak_column = np.unravel_index(np.argmax(correlation), correlation.shape)
+    rows = int(peak_row) - _MAX_SHIFT_PX
+    columns = int(peak_column) - _MAX_SHIFT_PX
 
     return rows, columns
 
