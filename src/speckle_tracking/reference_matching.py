@@ -37,6 +37,9 @@ _SMOOTHING_PX = 12  # pixels
 # The largest camera shift searched for, in rows and in columns.
 _MAX_SHIFT_PX = 40  # pixels
 
+# Below this size of correlation, the sign of the correlation is not trusted.
+_MIN_SIGN_CORRELATION = 0.5
+
 
 def event_image(
     recording: Recording, weights: npt.NDArray[np.float64]
@@ -202,11 +205,21 @@ def match_sign(
     Flipping the sign adds pi to the phase phi. A label of the still plate, with an
     amplitude of 0, is returned unchanged. The reference_map and shift are as in
     compare_with_reference.
+
+    Raises
+    ------
+    ValueError — if the size of the correlation with the reference is below 0.5,
+        since the recording's pattern then doesn't show its sign clearly.
     """
     if label.A == 0:
         return label
 
     correlation = compare_with_reference(recording, label, reference_map, shift)
+    if abs(correlation) < _MIN_SIGN_CORRELATION:
+        raise ValueError(
+            f"{recording.name}: brightness pattern correlates with the reference's "
+            f"at only {correlation:+.2f}, too weakly to match the label's sign"
+        )
     if correlation >= 0:
         return label
 
