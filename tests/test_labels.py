@@ -5,6 +5,8 @@ turning point. The event rate follows the plate's speed, |sin|, so the rate peak
 where the plate moves fastest and falls to 0 at each turning point.
 """
 
+from collections.abc import Callable
+
 import numpy as np
 import numpy.typing as npt
 
@@ -47,28 +49,6 @@ def _vibration_event_times_us() -> npt.NDArray[np.int64]:
     return np.concatenate(([0], kept_us)).astype(np.int64)
 
 
-def _made_up_recording(
-    t_us: npt.NDArray[np.int64], noted_period_ms: float, noted_peak_to_peak_mv: float
-) -> Recording:
-    """Return a Recording with the given event times and noted values.
-
-    The pixels, polarities and mean frame are zeros, since the label uses only
-    the event times and the noted values.
-    """
-    n_events = len(t_us)
-    return Recording(
-        name="made_up",
-        t=t_us,
-        x=np.zeros(n_events, dtype=np.int16),
-        y=np.zeros(n_events, dtype=np.int16),
-        polarity=np.zeros(n_events, dtype=np.int8),
-        sensor_size=(346, 260),
-        mean_frame=np.zeros((260, 346)),
-        noted_period_ms=noted_period_ms,
-        noted_peak_to_peak_mv=noted_peak_to_peak_mv,
-    )
-
-
 def test_displacement_peaks_where_the_sine_argument_is_half_pi() -> None:
     """A label with phase 0 is 0 at time 0 and +A a quarter period later."""
     label = SineLabel(f=20.0, A=0.1, phi=0.0)
@@ -98,10 +78,14 @@ def test_estimate_turning_point_ms_finds_the_lowest_event_rate() -> None:
     assert abs(turning_point_ms - TURNING_POINT_MS) <= TURNING_POINT_TOLERANCE_MS
 
 
-def test_make_sine_label_is_plus_A_at_the_first_turning_point() -> None:
+def test_make_sine_label_is_plus_A_at_the_first_turning_point(
+    made_up_recording: Callable[..., Recording],
+) -> None:
     """The label has f = 1/T, A from the noted voltage, and +A at the turning point."""
-    recording = _made_up_recording(
-        _vibration_event_times_us(), NOTED_PERIOD_MS, NOTED_PEAK_TO_PEAK_MV
+    recording = made_up_recording(
+        t_us=_vibration_event_times_us(),
+        noted_period_ms=NOTED_PERIOD_MS,
+        noted_peak_to_peak_mv=NOTED_PEAK_TO_PEAK_MV,
     )
     turning_point_us = np.array([int(TURNING_POINT_MS * 1e3)])  # µs
 
@@ -114,9 +98,11 @@ def test_make_sine_label_is_plus_A_at_the_first_turning_point() -> None:
     assert np.allclose(label.displacement(turning_point_us), label.A, rtol=1e-3)
 
 
-def test_make_sine_label_is_zero_for_the_still_plate() -> None:
+def test_make_sine_label_is_zero_for_the_still_plate(
+    made_up_recording: Callable[..., Recording],
+) -> None:
     """A recording with a noted period of 0, the still plate, gets a label of 0."""
-    recording = _made_up_recording(_vibration_event_times_us(), 0.0, 0.0)
+    recording = made_up_recording(t_us=_vibration_event_times_us())
 
     label = make_sine_label(recording)
 
