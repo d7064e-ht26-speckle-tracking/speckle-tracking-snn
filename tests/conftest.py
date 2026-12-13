@@ -9,6 +9,36 @@ import pytest
 from speckle_tracking.recordings import Recording
 
 SENSOR_SIZE = (346, 260)  # width, height in pixels, as on the DAVIS346c
+DURATION_US = 4_500_000  # µs, about as long as the real recordings
+N_CANDIDATE_EVENTS = 200_000
+
+
+def _vibration_event_times_us(
+    period_ms: float, turning_point_ms: float, seed: int
+) -> npt.NDArray[np.int64]:
+    """Return made-up event times in µs of a vibrating plate, over DURATION_US.
+
+    The event rate follows the plate's speed: candidate times are drawn
+    uniformly, and each one is kept with a probability of
+    |sin(2 pi (t - t_turn) / T)|, the plate's speed relative to its highest, so
+    the rate falls to 0 at each turning point.
+
+    Parameters
+    ----------
+    period_ms — the vibration period T in ms.
+    turning_point_ms — the time t_turn in ms of a turning point.
+    seed — the seed of the random numbers, so every run gives the same events.
+    """
+    rng = np.random.default_rng(seed)
+    candidates_us = np.sort(rng.integers(0, DURATION_US, N_CANDIDATE_EVENTS))
+    candidates_ms = candidates_us / 1e3  # ms
+
+    cycle_angles = 2 * np.pi * (candidates_ms - turning_point_ms) / period_ms
+    keep_probabilities = np.abs(np.sin(cycle_angles))
+    kept_us = candidates_us[rng.random(N_CANDIDATE_EVENTS) < keep_probabilities]
+
+    # Recording.t counts from the first event, so the first event is at 0.
+    return np.concatenate(([0], kept_us)).astype(np.int64)
 
 
 def _made_up_recording(
@@ -19,6 +49,7 @@ def _made_up_recording(
     mean_frame: npt.NDArray[np.float64] | None = None,
     noted_period_ms: float = 0.0,
     noted_peak_to_peak_mv: float = 0.0,
+    name: str = "made_up",
 ) -> Recording:
     """Return a Recording of the given made-up events and values.
 
@@ -31,7 +62,7 @@ def _made_up_recording(
     width, height = SENSOR_SIZE
 
     return Recording(
-        name="made_up",
+        name=name,
         t=t_us,
         x=np.zeros(n_events, dtype=np.int16) if x is None else x,
         y=np.zeros(n_events, dtype=np.int16) if y is None else y,
@@ -47,6 +78,12 @@ def _made_up_recording(
 def sensor_size() -> tuple[int, int]:
     """Return the made-up recordings' sensor width and height in pixels."""
     return SENSOR_SIZE
+
+
+@pytest.fixture
+def vibration_event_times_us() -> Callable[[float, float, int], npt.NDArray[np.int64]]:
+    """Return the function that makes event times of a vibrating plate."""
+    return _vibration_event_times_us
 
 
 @pytest.fixture

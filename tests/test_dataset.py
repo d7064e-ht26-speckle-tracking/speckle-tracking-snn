@@ -1,0 +1,218 @@
+"""Tests of building the dataset of windows in dataset.py from made-up recordings.
+
+WindowDataset reads its recordings from .aedat4 files. Here pytest's monkeypatch
+replaces read_recording in dataset.py, for the length of each test, with a lookup
+of two made-up Recordings by name, so the rest of the chain runs as it would on
+real recordings: the label, camera shift, sign matching, crop, frames and windows.
+
+Each made-up plate vibrates with a true displacement whose sign is known. Its
+event rate follows the plate's speed, and its polarities follow a brightness
+pattern: on the left half of the plate, events are ON while the true displacement
+falls and OFF while it rises, and on the right half the opposite. Plate 2 is
+seen by a camera moved by SHIFT, and its first turning point is at -A, so
+make_sine_label gives it the opposite sign of plate 1, the reference.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+import pytest
+from scipy.ndimage import gaussian_filter
+
+import speckle_tracking.dataset as dataset_module
+from speckle_tracking.dataset import WindowDataset
+from speckle_tracking.encoding import (
+    Crop,
+    EncodingSettings,
+    cut_windows,
+    encode_recording,
+    place_crop,
+)
+from speckle_tracking.recordings import Recording
+
+# The vibration_event_times_us fixture: period in ms, turning point in ms, seed.
+VibrationEventTimes = Callable[[float, float, int], npt.NDArray[np.int64]]
+
+REFERENCE_NAME = "plate_1"
+OTHER_NAME = "plate_2"
+SHIFT = (0, 10)  # rows, columns by which plate 2's camera is moved
+FRAME_SMOOTHING_PX = 4  # pixels, so the mean frame has features a few pixels wide
+NOTED_PEAK_TO_PEAK_MV = 200.0  # mV, so A = 0.1 mm
+
+
+@dataclass(frozen=True)
+class _Plate:
+    """A made-up plate with true displacement d(t) = sign A cos(2 pi (t - t_turn) / T).
+
+    Attributes
+    ----------
+    period_ms — the vibration period T in ms.
+    turning_point_ms — the first turning point t_turn in ms.
+    sign — +1 if the true displacement is +A at t_turn, -1 if it is -A.
+    seed — the seed of the plate's random events.
+    shift — the rows and columns by which the plate's camera is moved from the
+        reference's.
+    """
+
+    period_ms: float
+    turning_point_ms: float
+    sign: int
+    seed: int
+    shift: tuple[int, int]
+
+
+PLATES = {
+    REFERENCE_NAME: _Plate(
+        period_ms=50.0, turning_point_ms=12.0, sign=1, seed=0, shift=(0, 0)
+    ),
+    OTHER_NAME: _Plate(
+        period_ms=40.0, turning_point_ms=8.0, sign=-1, seed=1, shift=SHIFT
+    ),
+}
+
+# A small crop and large blocks keep the frames small: 4 by 8 blocks per frame.
+SETTINGS = EncodingSettings(
+    reference_crop=Crop(top=100, left=100, height=32, width=64),
+    step_us=1000,
+    block_px=8,
+    window_steps=50,
+)
+
+
+def _made_up_plate(
+    made_up_recording: Callable[..., Recording],
+    vibration_event_times_us: VibrationEventTimes,
+    sensor_size: tuple[int, int],
+    name: str,
+) -> Recording:
+    """Return a made-up recording of the vibrating plate of that name in PLATES."""
+    plate = PLATES[name]
+    width, height = sensor_size
+    rows, columns = plate.shift
+    rng = np.random.default_rng(plate.seed)
+
+    t_us = vibration_event_times_us(plate.period_ms, plate.turning_point_ms, plate.seed)
+    n_events = len(t_us)
+    # Pixels in the reference's coordinates, far enough from the edges to be moved.
+    x_reference = rng.integers(0, width - columns, n_events)
+    y_reference = rng.integers(0, height - rows, n_events)
+
+    # d = sign A cos(angle) falls where its derivative, -sign A sin(angle), is negative.
+    cycle_angles = 2 * np.pi * (t_us / 1e3 - plate.turning_point_ms) / plate.period_ms
+    is_falling = plate.sign * np.sin(cycle_angles) > 0
+    is_left = x_reference < width // 2
+    polarity = (is_falling == is_left).astype(np.int8)
+
+    frame_rng = np.random.default_rng(0)
+    frame = gaussian_filter(frame_rng.normal(size=(height, width)), FRAME_SMOOTHING_PX)
+
+    return made_up_recording(
+        t_us=t_us,
+        x=(x_reference + columns).astype(np.int16),
+        y=(y_reference + rows).astype(np.int16),
+        polarity=polarity,
+        mean_frame=np.roll(frame, plate.shift, axis=(0, 1)),
+        noted_period_ms=plate.period_ms,
+        noted_peak_to_peak_mv=NOTED_PEAK_TO_PEAK_MV,
+        name=name,
+    )
+
+
+@pytest.fixture
+def plates(
+    made_up_recording: Callable[..., Recording],
+    vibration_event_times_us: VibrationEventTimes,
+    sensor_size: tuple[int, int],
+) -> dict[str, Recording]:
+    """Return the made-up recordings of the plates in PLATES, by name."""
+    return {
+        name: _made_up_plate(
+            made_up_recording, vibration_event_times_us, sensor_size, name
+        )
+        for name in PLATES
+    }
+
+
+@pytest.fixture
+def dataset(
+    plates: dict[str, Recording], monkeypatch: pytest.MonkeyPatch
+) -> WindowDataset:
+    """Return the WindowDataset of both plates, read from the made-up recordings."""
+
+    def read_made_up_recording(path: Path) -> Recording:
+        """Return the made-up recording named by the path's file name."""
+        return plates[path.stem]
+
+    monkeypatch.setattr(dataset_module, "read_recording", read_made_up_recording)
+    return WindowDataset(Path("made_up"), list(plates), REFERENCE_NAME, SETTINGS)
+
+
+def test_dataset_holds_each_recordings_windows_in_order(
+    plates: dict[str, Recording], dataset: WindowDataset
+) -> None:
+    """Each recording's windows come in order, encoded at the recording's shift."""
+    window_recordings = np.array(dataset.window_recordings)
+
+    for name, recording in plates.items():
+        crop = place_crop(SETTINGS.reference_crop, PLATES[name].shift, recording)
+        frames, _ = encode_recording(
+            recording, crop, SETTINGS.step_us, SETTINGS.block_px
+        )
+        expected_windows = cut_windows(frames, SETTINGS.window_steps)
+        in_recording = window_recordings == name
+
+        assert np.array_equal(dataset.frames[in_recording].numpy(), expected_windows)
+
+    reference_windows = int((window_recordings == REFERENCE_NAME).sum())
+    assert set(window_recordings[:reference_windows]) == {REFERENCE_NAME}
+    assert set(window_recordings[reference_windows:]) == {OTHER_NAME}
+
+
+def test_dataset_displacement_is_the_label_at_each_step_end(
+    dataset: WindowDataset,
+) -> None:
+    """Each window's displacement is its recording's label at each step's end."""
+    window_recordings = np.array(dataset.window_recordings)
+
+    for name, label in dataset.labels.items():
+        in_recording = window_recordings == name
+        step_end_us = dataset.step_end_us[in_recording]
+        n_windows = int(in_recording.sum())
+        n_steps = n_windows * SETTINGS.window_steps
+        expected_step_end_us = SETTINGS.step_us * np.arange(1, n_steps + 1)
+        expected_displacement = label.displacement(step_end_us)
+
+        assert np.array_equal(step_end_us.ravel(), expected_step_end_us)
+        assert np.allclose(
+            dataset.displacement[in_recording].numpy(), expected_displacement
+        )
+
+
+def test_dataset_flips_the_label_whose_sign_opposes_the_reference(
+    dataset: WindowDataset,
+) -> None:
+    """Both matched labels are +A where their plate's true displacement is +A."""
+    for name, plate in PLATES.items():
+        label = dataset.labels[name]
+        # The true displacement is +A at t_turn for sign +1, half a period later for -1.
+        half_periods_to_plus_A = 0 if plate.sign == 1 else 1
+        half_period_ms = plate.period_ms / 2
+        plus_A_ms = plate.turning_point_ms + half_periods_to_plus_A * half_period_ms
+        plus_A_us = np.array([round(plus_A_ms * 1e3)])  # µs
+
+        assert np.allclose(label.displacement(plus_A_us), label.A, rtol=1e-2)
+
+
+def test_dataset_items_are_one_windows_frames_and_displacement(
+    dataset: WindowDataset,
+) -> None:
+    """Item i is window i's frames and displacement; a frame is 2 by 4 by 8."""
+    frames, displacement = dataset[3]
+
+    assert np.array_equal(frames.numpy(), dataset.frames[3].numpy())
+    assert np.array_equal(displacement.numpy(), dataset.displacement[3].numpy())
+    assert dataset.frame_shape == (2, 4, 8)
+    assert len(dataset) == len(dataset.window_recordings)

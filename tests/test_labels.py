@@ -1,8 +1,7 @@
 """Tests of the sine-wave labels in labels.py on made-up events with a known answer.
 
 The made-up events come from a plate that vibrates with a known period and first
-turning point. The event rate follows the plate's speed, |sin|, so the rate peaks
-where the plate moves fastest and falls to 0 at each turning point.
+turning point, made by the vibration_event_times_us fixture in conftest.py.
 """
 
 from collections.abc import Callable
@@ -22,31 +21,14 @@ PERIOD_MS = 50.0  # ms
 NOTED_PERIOD_MS = 51.0  # ms, 2 percent off, as a period read by eye could be
 TURNING_POINT_MS = 12.0  # ms, within the first half period
 NOTED_PEAK_TO_PEAK_MV = 224.0  # mV
-DURATION_US = 4_500_000  # µs, about as long as the real recordings
-N_CANDIDATE_EVENTS = 200_000
 SEED = 0
+
+# The vibration_event_times_us fixture: period in ms, turning point in ms, seed.
+VibrationEventTimes = Callable[[float, float, int], npt.NDArray[np.int64]]
 
 # About four times the standard deviation of each estimate over 50 random seeds.
 PERIOD_TOLERANCE_MS = 0.005  # ms
 TURNING_POINT_TOLERANCE_MS = 0.25  # ms
-
-
-def _vibration_event_times_us() -> npt.NDArray[np.int64]:
-    """Return made-up event times in µs, with a rate that follows the plate's speed.
-
-    Candidate times are drawn uniformly, and each one is kept with a probability
-    of |sin(2 pi (t - t_turn) / T)|, the plate's speed relative to its highest.
-    """
-    rng = np.random.default_rng(SEED)
-    candidates_us = np.sort(rng.integers(0, DURATION_US, N_CANDIDATE_EVENTS))
-    candidates_ms = candidates_us / 1e3  # ms
-
-    cycle_angles = 2 * np.pi * (candidates_ms - TURNING_POINT_MS) / PERIOD_MS
-    keep_probabilities = np.abs(np.sin(cycle_angles))
-    kept_us = candidates_us[rng.random(N_CANDIDATE_EVENTS) < keep_probabilities]
-
-    # Recording.t counts from the first event, so the first event is at 0.
-    return np.concatenate(([0], kept_us)).astype(np.int64)
 
 
 def test_displacement_peaks_where_the_sine_argument_is_half_pi() -> None:
@@ -59,18 +41,22 @@ def test_displacement_peaks_where_the_sine_argument_is_half_pi() -> None:
     assert np.allclose(displacements, [0.0, label.A])
 
 
-def test_estimate_period_ms_corrects_the_noted_period() -> None:
+def test_estimate_period_ms_corrects_the_noted_period(
+    vibration_event_times_us: VibrationEventTimes,
+) -> None:
     """The period found in the events is the true one, not the noted one."""
-    t_ms = _vibration_event_times_us() / 1e3  # ms
+    t_ms = vibration_event_times_us(PERIOD_MS, TURNING_POINT_MS, SEED) / 1e3  # ms
 
     period_ms = estimate_period_ms(t_ms, NOTED_PERIOD_MS)
 
     assert abs(period_ms - PERIOD_MS) <= PERIOD_TOLERANCE_MS
 
 
-def test_estimate_turning_point_ms_finds_the_lowest_event_rate() -> None:
+def test_estimate_turning_point_ms_finds_the_lowest_event_rate(
+    vibration_event_times_us: VibrationEventTimes,
+) -> None:
     """The turning point found in the events is the true first turning point."""
-    t_ms = _vibration_event_times_us() / 1e3  # ms
+    t_ms = vibration_event_times_us(PERIOD_MS, TURNING_POINT_MS, SEED) / 1e3  # ms
 
     turning_point_ms = estimate_turning_point_ms(t_ms, PERIOD_MS)
 
@@ -80,10 +66,11 @@ def test_estimate_turning_point_ms_finds_the_lowest_event_rate() -> None:
 
 def test_make_sine_label_is_plus_A_at_the_first_turning_point(
     made_up_recording: Callable[..., Recording],
+    vibration_event_times_us: VibrationEventTimes,
 ) -> None:
     """The label has f = 1/T, A from the noted voltage, and +A at the turning point."""
     recording = made_up_recording(
-        t_us=_vibration_event_times_us(),
+        t_us=vibration_event_times_us(PERIOD_MS, TURNING_POINT_MS, SEED),
         noted_period_ms=NOTED_PERIOD_MS,
         noted_peak_to_peak_mv=NOTED_PEAK_TO_PEAK_MV,
     )
@@ -100,9 +87,12 @@ def test_make_sine_label_is_plus_A_at_the_first_turning_point(
 
 def test_make_sine_label_is_zero_for_the_still_plate(
     made_up_recording: Callable[..., Recording],
+    vibration_event_times_us: VibrationEventTimes,
 ) -> None:
     """A recording with a noted period of 0, the still plate, gets a label of 0."""
-    recording = made_up_recording(t_us=_vibration_event_times_us())
+    recording = made_up_recording(
+        t_us=vibration_event_times_us(PERIOD_MS, TURNING_POINT_MS, SEED)
+    )
 
     label = make_sine_label(recording)
 
