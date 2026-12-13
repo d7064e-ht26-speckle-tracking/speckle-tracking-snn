@@ -12,6 +12,21 @@ which Git ignores, keeping each recording session in its own folder:
 - `data/2026-12-04_dark/`: 20 recordings at varied amplitudes and
   frequencies, taken in the dark. No run file reads these yet.
 
+A recording's file name holds its vibration, as read from the distance
+sensor's curve on the oscilloscope. The sensor gives 1 V per mm, so the
+vibration amplitude in µm is half the peak-to-peak voltage in mV. The two
+folders name the vibration differently:
+
+- `2026-12-01_lights_on/`: `T_<ms>_V_<mV>`, the period in ms and the
+  peak-to-peak voltage in mV, both measured by hand on the oscilloscope.
+  For example, `T_48.8_V_224` vibrates with a period of 48.8 ms and an
+  amplitude of 112 µm. `T_0_V_0` is the plate standing still.
+- `2026-12-04_dark/`: `A_<mV>_F_<Hz>`, the peak-to-peak voltage in mV and the
+  frequency in Hz, read from software on a laptop connected to the
+  oscilloscope. The software labels the peak-to-peak voltage "amplitude".
+  For example, `A_1678_F_4.027` vibrates at 4.027 Hz with an amplitude of
+  839 µm.
+
 ## Setup
 
 Install [uv](https://docs.astral.sh/uv/), then run `uv sync` in the repo
