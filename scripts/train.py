@@ -18,10 +18,9 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from speckle_tracking.dataset import WindowDataset
+from speckle_tracking.dataset import load_set
 from speckle_tracking.models import ConvSNN
 from speckle_tracking.run_config import read_run_config
-from speckle_tracking.splits import read_split
 from speckle_tracking.training import train_epoch, validation_loss
 
 RUNS_FOLDER = Path("runs")
@@ -48,13 +47,8 @@ def main() -> None:
     shutil.copy(config.split_file, output_folder / config.split_file.name)
 
     torch.manual_seed(config.seed)
-    split = read_split(config.split_file)
-    training = WindowDataset(
-        config.data_folder, split.training, config.reference, config.encoding
-    )
-    validation = WindowDataset(
-        config.data_folder, split.validation, config.reference, config.encoding
-    )
+    training = load_set(config, config.split_file, "training")
+    validation = load_set(config, config.split_file, "validation")
     training_batches = DataLoader(training, batch_size=config.batch_size, shuffle=True)
     validation_batches = DataLoader(validation, batch_size=config.batch_size)
 

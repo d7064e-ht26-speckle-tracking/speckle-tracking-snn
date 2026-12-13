@@ -17,11 +17,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from speckle_tracking.dataset import WindowDataset
+from speckle_tracking.dataset import WindowDataset, load_set
 from speckle_tracking.metrics import amplitude_and_phase_error, rmse
 from speckle_tracking.models import ConvSNN
 from speckle_tracking.run_config import read_run_config
-from speckle_tracking.splits import read_split
 
 COLUMNS = [
     "recording",
@@ -54,13 +53,7 @@ def main() -> None:
 
     config = read_run_config(run_folder / f"{run_folder.name}.toml")
     # The copy saved at training time, the split the model was trained with.
-    split_file = run_folder / config.split_file.name
-    names = getattr(read_split(split_file), arguments.set)
-    if not names:
-        raise SystemExit(f"The split {split_file} has no {arguments.set} set")
-    dataset = WindowDataset(
-        config.data_folder, names, config.reference, config.encoding
-    )
+    dataset = load_set(config, run_folder / config.split_file.name, arguments.set)
     model = ConvSNN(dataset.frame_shape)
     model.load_state_dict(torch.load(run_folder / "model.pt"))
 
@@ -70,14 +63,14 @@ def main() -> None:
     after_warmup = np.s_[:, config.warmup_steps :]
 
     results = []
-    for name in names:
+    for name, label in dataset.labels.items():
         in_recording = window_recordings == name
         recording_predicted = predicted[in_recording][after_warmup].ravel()
         recording_target = target[in_recording][after_warmup].ravel()
         times = dataset.step_end_us[in_recording][after_warmup].ravel()
 
         amplitude_error, phase_lag = amplitude_and_phase_error(
-            times, recording_predicted, dataset.labels[name]
+            times, recording_predicted, label
         )
         results.append(
             [

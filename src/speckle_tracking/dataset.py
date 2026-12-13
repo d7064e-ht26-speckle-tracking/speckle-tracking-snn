@@ -6,10 +6,12 @@ dataset is built, and all windows are kept in memory.
 Public API
 ----------
 WindowDataset — the windows of frames and labels from a list of recordings.
+load_set — build the WindowDataset of one set of a split, with a run's settings.
 """
 
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -29,6 +31,8 @@ from speckle_tracking.reference_matching import (
     half_cycle_map,
     match_sign,
 )
+from speckle_tracking.run_config import RunConfig
+from speckle_tracking.splits import read_split
 
 
 def _encode_windows(
@@ -133,3 +137,28 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the frames and the displacement of one window."""
         return self.frames[index], self.displacement[index]
+
+
+def load_set(
+    config: RunConfig,
+    split_file: Path,
+    set_name: Literal["training", "validation", "test"],
+) -> WindowDataset:
+    """Build the WindowDataset of one set of a split, with a run's settings.
+
+    Raises ValueError if the split lists no recordings in the set.
+
+    Parameters
+    ----------
+    config — the run's settings: the data folder, the reference recording and
+        the encoding.
+    split_file — the split file that lists the set's recordings: the one the run
+        file names when training, the copy in the run's folder when evaluating.
+    set_name — the set to build.
+    """
+    split = read_split(split_file)
+    names: tuple[str, ...] = getattr(split, set_name)
+    if not names:
+        raise ValueError(f"Split file {split_file} has no {set_name} set")
+
+    return WindowDataset(config.data_folder, names, config.reference, config.encoding)

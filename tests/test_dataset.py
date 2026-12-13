@@ -23,7 +23,7 @@ import pytest
 from scipy.ndimage import gaussian_filter
 
 import speckle_tracking.dataset as dataset_module
-from speckle_tracking.dataset import WindowDataset
+from speckle_tracking.dataset import WindowDataset, load_set
 from speckle_tracking.encoding import (
     Crop,
     EncodingSettings,
@@ -32,6 +32,7 @@ from speckle_tracking.encoding import (
     place_crop,
 )
 from speckle_tracking.recordings import Recording
+from speckle_tracking.run_config import RunConfig
 
 # The vibration_event_times_us fixture: period in ms, turning point in ms, seed.
 VibrationEventTimes = Callable[[float, float, int], npt.NDArray[np.int64]]
@@ -137,17 +138,46 @@ def plates(
 
 
 @pytest.fixture
-def dataset(
+def made_up_reading(
     plates: dict[str, Recording], monkeypatch: pytest.MonkeyPatch
-) -> WindowDataset:
-    """Return the WindowDataset of both plates, read from the made-up recordings."""
+) -> None:
+    """Make dataset.py read the made-up recordings in place of .aedat4 files."""
 
     def read_made_up_recording(path: Path) -> Recording:
         """Return the made-up recording named by the path's file name."""
         return plates[path.stem]
 
     monkeypatch.setattr(dataset_module, "read_recording", read_made_up_recording)
+
+
+@pytest.fixture
+def dataset(plates: dict[str, Recording], made_up_reading: None) -> WindowDataset:
+    """Return the WindowDataset of both plates, read from the made-up recordings."""
     return WindowDataset(Path("made_up"), list(plates), REFERENCE_NAME, SETTINGS)
+
+
+@pytest.fixture
+def split_file(tmp_path: Path) -> Path:
+    """Return a split file with plate 1 in training, plate 2 in validation, no test."""
+    path = tmp_path / "split.toml"
+    path.write_text(f'training = ["{REFERENCE_NAME}"]\nvalidation = ["{OTHER_NAME}"]\n')
+    return path
+
+
+def _run_config(split_file: Path) -> RunConfig:
+    """Return the settings of a made-up run on the made-up plates."""
+    return RunConfig(
+        name="made_up_run",
+        data_folder=Path("made_up"),
+        split_file=split_file,
+        reference=REFERENCE_NAME,
+        encoding=SETTINGS,
+        warmup_steps=0,
+        epochs=1,
+        batch_size=1,
+        learning_rate=1e-3,
+        seed=0,
+    )
 
 
 def test_dataset_holds_each_recordings_windows_in_order(
@@ -216,3 +246,17 @@ def test_dataset_items_are_one_windows_frames_and_displacement(
     assert np.array_equal(displacement.numpy(), dataset.displacement[3].numpy())
     assert dataset.frame_shape == (2, 4, 8)
     assert len(dataset) == len(dataset.window_recordings)
+
+
+def test_load_set_builds_the_named_set(split_file: Path, made_up_reading: None) -> None:
+    """The validation set holds the windows of plate 2 only."""
+    validation = load_set(_run_config(split_file), split_file, "validation")
+
+    assert set(validation.window_recordings) == {OTHER_NAME}
+    assert list(validation.labels) == [OTHER_NAME]
+
+
+def test_load_set_refuses_an_empty_set(split_file: Path) -> None:
+    """The split file lists no test set, so load_set raises ValueError."""
+    with pytest.raises(ValueError, match="no test set"):
+        load_set(_run_config(split_file), split_file, "test")
