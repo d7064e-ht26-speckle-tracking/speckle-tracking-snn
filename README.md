@@ -1,5 +1,16 @@
 # speckle-tracking-snn
 
+A spiking neural network (SNN) that estimates the displacement of a
+vibrating plate from event-camera recordings of laser speckle on the
+plate's surface. Course project in D7064E Neuromorphic Computing at LTU.
+
+A shaker vibrates a clamped metal plate, a helium-neon laser lights the
+plate, and a DAVIS346 event camera records the changing speckle pattern. A
+distance meter beside the shaker's rod measures the plate's vibration on an
+oscilloscope, as the reference for the training labels.
+
+<img src="figures/experimental_setup.png" alt="Experimental setup" width="400">
+
 ## Data
 
 The recordings are too large for GitHub, so they are stored in a
@@ -38,6 +49,11 @@ pinned in `uv.lock`.
 [docs/pipeline.md](docs/pipeline.md) shows how the files in
 `src/speckle_tracking/` and `scripts/` fit together, from the recordings to a
 trained model and its evaluation.
+
+The notebooks in `notebooks/` walk through the pipeline one stage at a time,
+in order: recordings and labels, reference matching, encoding and the
+dataset, and the model, training and metrics. Run them with the environment
+from *Setup* as the kernel.
 
 ## Usage
 
