@@ -1,4 +1,4 @@
-# Split of the recordings from 2026-12-01 (data/manual_oscilloscope_readings/),
+# Split of the recordings from 2026-12-01 (data/2026-12-01_lights_on/),
 # read by src/speckle_tracking/splits.py. Each recording is its own motion
 # condition. This split only gets the pipeline running; five recordings are too
 # few for meaningful results. There is no test set for now.

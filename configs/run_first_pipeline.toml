@@ -1,8 +1,8 @@
 # First run of the whole pipeline, with starting values chosen without testing.
 # Read by src/speckle_tracking/run_config.py; paths are relative to the repo root.
 
-data_folder = "data/manual_oscilloscope_readings"
-split_file = "configs/split_manual_oscilloscope_readings.toml"
+data_folder = "data/2026-12-01_lights_on"
+split_file = "configs/split_2026-12-01_lights_on.toml"
 # Sets the sign of every label and the position of the crop.
 reference = "T_33.8_V_542"
 
