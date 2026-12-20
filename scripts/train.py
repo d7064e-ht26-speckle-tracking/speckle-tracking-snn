@@ -1,7 +1,7 @@
 """Train the SNN as a run file describes, and save the model and its losses.
 
 Usage, from the repo root:
-uv run scripts/train.py configs/run_first_pipeline.toml
+uv run scripts/train.py configs/run_first_pipeline.toml [--wandb]
 
 The outputs go to runs/<run name>/: copies of the run file and of its split file,
 the losses per epoch (losses.csv, RMSE in µm), the trained model's weights
@@ -9,9 +9,8 @@ the losses per epoch (losses.csv, RMSE in µm), the trained model's weights
 (validation_windows.png). A run whose folder already exists is refused, so that no
 earlier run is overwritten.
 
-The run's settings, scores and picture are also logged to Weights & Biases (wandb).
-Log in once with: uv run wandb login
-Set WANDB_MODE=offline to keep a run on this computer only.
+With --wandb, the run's settings, scores and picture are also logged to Weights &
+Biases (wandb), which needs an account. Log in once with: uv run wandb login
 """
 
 import argparse
@@ -43,7 +42,14 @@ def main() -> None:
         description="Train the SNN as a run file describes."
     )
     parser.add_argument("run_file", type=Path, help="a run file in configs/")
-    run_file: Path = parser.parse_args().run_file
+    parser.add_argument(
+        "--wandb",
+        action="store_true",
+        help="also log the run to Weights & Biases, which needs an account",
+    )
+    arguments = parser.parse_args()
+    run_file: Path = arguments.run_file
+    use_wandb: bool = arguments.wandb
 
     config = read_run_config(run_file)
     torch.manual_seed(config.seed)
@@ -62,7 +68,9 @@ def main() -> None:
     shutil.copy(config.split_file, output_folder / config.split_file.name)
 
     with (
-        RunLog(config, training, validation, model, output_folder) as run_log,
+        RunLog(
+            config, training, validation, model, output_folder, use_wandb
+        ) as run_log,
         (output_folder / "losses.csv").open("w", newline="") as losses_file,
     ):
         losses = csv.writer(losses_file)

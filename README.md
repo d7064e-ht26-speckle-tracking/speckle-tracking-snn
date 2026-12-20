@@ -45,11 +45,10 @@ Install [uv](https://docs.astral.sh/uv/), then run `uv sync` in the repo
 root. It creates the Python environment in `.venv/` with the versions
 pinned in `uv.lock`.
 
-Training logs each run's settings and results to
+Training can also log each run's settings and results to
 [Weights & Biases](https://wandb.ai) (wandb), a website for comparing runs.
-Create an account there and log in once with `uv run wandb login`. To train
-without an account, put `WANDB_MODE=offline` before the training command; the
-log then stays in the run's folder.
+This is optional: to use it, create an account there, log in once with
+`uv run wandb login`, and add `--wandb` to the training command.
 
 ## Code
 
@@ -66,10 +65,12 @@ from *Setup* as the kernel.
 
 Run these from the repo root. Train a model as a run file in `configs/`
 describes; the model, its losses and a picture of its output go to a folder
-in `runs/` named after the run file, and the run appears under the same name
-in the wandb project `speckle-tracking-snn`:
+in `runs/` named after the run file:
 
     uv run scripts/train.py configs/run_first_pipeline.toml
+
+With `--wandb` at the end of the command, the run also appears under the same
+name in the wandb project `speckle-tracking-snn`.
 
 Evaluate the trained model on one set of recordings (`training`,
 `validation` or `test`):

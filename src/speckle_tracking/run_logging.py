@@ -1,5 +1,8 @@
 """Logging a training run to Weights & Biases (wandb), a website for comparing runs.
 
+Logging to wandb is optional. Without it, a run needs no wandb account, and only the
+picture of the validation windows is saved, in the run's folder.
+
 The wandb run's config holds every setting of the run file, so a setting added to
 RunConfig is logged without any change here. Scores are named train/, val/,
 val_recordings/ or decay_rate/, and wandb shows each prefix as its own section.
@@ -154,6 +157,7 @@ class RunLog:
         validation: WindowDataset,
         model: nn.Module,
         output_folder: Path,
+        use_wandb: bool,
     ) -> None:
         """Start the wandb run and log what is known before the training.
 
@@ -165,6 +169,8 @@ class RunLog:
         model — the model to be trained.
         output_folder — the run's folder in runs/, where wandb keeps its local
             files and the picture of the validation windows is saved.
+        use_wandb — whether the run is logged to wandb; if not, wandb ignores
+            everything it is given, and no login is needed.
         """
         self._validation = validation
         self._warmup_steps = config.warmup_steps
@@ -186,6 +192,8 @@ class RunLog:
             name=config.name,
             config=run_settings(config, training, validation),
             dir=output_folder,
+            # None leaves the choice between online and offline to WANDB_MODE.
+            mode=None if use_wandb else "disabled",
         )
         self._run.summary.update(
             {

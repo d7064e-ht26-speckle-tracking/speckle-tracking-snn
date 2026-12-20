@@ -1,6 +1,7 @@
 """Tests of logging a run in run_logging.py, on made-up windows.
 
-wandb runs in its offline mode, so the tests upload nothing and need no login.
+wandb runs in its offline mode or is turned off, so the tests upload nothing and need
+no login.
 """
 
 from dataclasses import fields
@@ -112,7 +113,7 @@ def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
     model = build_model(CONFIG.model, FRAME_SHAPE)
     predicted = torch.zeros_like(dataset.displacement)
 
-    with RunLog(CONFIG, dataset, dataset, model, tmp_path) as run_log:
+    with RunLog(CONFIG, dataset, dataset, model, tmp_path, use_wandb=True) as run_log:
         assert wandb.run is not None
         summary = wandb.run.summary
         for epoch, validation_rmse_um in [(1, 90.0), (2, 70.0), (3, 80.0)]:
@@ -125,3 +126,19 @@ def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
         assert summary["decay_rate/lif1"] == pytest.approx(0.9)
 
     assert (tmp_path / "validation_windows.png").exists()
+
+
+def test_run_log_without_wandb_only_saves_the_picture(
+    dataset: WindowDataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The picture is the only file in the run's folder, so wandb has written none."""
+    # Online unless RunLog turns wandb off, whatever the computer's own setting is.
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    model = build_model(CONFIG.model, FRAME_SHAPE)
+    predicted = torch.zeros_like(dataset.displacement)
+
+    with RunLog(CONFIG, dataset, dataset, model, tmp_path, use_wandb=False) as run_log:
+        run_log.add_epoch(1, 100.0, 90.0, predicted, model)
+        run_log.add_validation_picture(predicted)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["validation_windows.png"]

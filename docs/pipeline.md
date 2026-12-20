@@ -5,6 +5,8 @@ and its evaluation. File names without a folder are in
 `src/speckle_tracking/`. Rectangles are Python files, cylinders are files on
 disk or, for wandb, a project on the Weights & Biases website. Solid arrows
 carry data; a dotted arrow points from a module to the script that uses it.
+Logging to wandb is optional, and happens only when `train.py` is run with
+`--wandb`.
 
 ## From the recordings to a trained model
 
@@ -35,7 +37,7 @@ flowchart TD
     models["models.py<br>ConvSNN"] -.-> train
     train --> runs[("runs/&lt;run name&gt;/<br>model.pt, losses.csv,<br>validation_windows.png,<br>copies of the run and split files")]
     train --> run_logging["run_logging.py<br>settings, scores, picture of the output"]
-    run_logging --> wandb[("wandb project<br>speckle-tracking-snn")]
+    run_logging -- "with --wandb" --> wandb[("wandb project<br>speckle-tracking-snn")]
 ```
 
 ## From a trained model to its evaluation
@@ -59,7 +61,7 @@ flowchart TD
     subgraph trainloop ["scripts/train.py, once per epoch"]
         batches["DataLoader over the training windows<br>(shuffled, batch_size)"] --> epoch["training.train_epoch<br>MSE after the warm-up"]
         epoch --> val["training.predict on the validation windows<br>MSE after the warm-up"]
-        val --> row[("one row of losses.csv,<br>one step of the wandb run")]
+        val --> row[("one row of losses.csv,<br>with --wandb also one step<br>of the wandb run")]
     end
     row -- "after the last epoch" --> save[("model.pt,<br>validation_windows.png")]
 
