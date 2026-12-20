@@ -6,7 +6,8 @@ Recording — the events and mean frame of one recording and the vibration value
     noted for it.
 read_recording — read the events and mean frame of one .aedat4 file into a
     Recording.
-parse_filename — the noted period and peak-to-peak voltage in a recording's name.
+parse_filename — the vibration period and peak-to-peak voltage that a recording's
+    name gives.
 list_recordings — the .aedat4 files in a folder, sorted by name.
 """
 
@@ -18,9 +19,10 @@ import dv_processing as dv
 import numpy as np
 import numpy.typing as npt
 
-# Names such as T_48.8_V_224: the vibration period in ms and the sensor's
-# peak-to-peak voltage in mV, both read by hand from the oscilloscope.
-_FILENAME_PATTERN = re.compile(r"T_(?P<period>[\d.]+)_V_(?P<voltage>[\d.]+)")
+# Names such as T_48.8_V_224: the period in ms and the peak-to-peak voltage in mV.
+_PERIOD_NAME = re.compile(r"T_(?P<period>[\d.]+)_V_(?P<voltage>[\d.]+)")
+# Names such as A_435.5_F_4.027: the peak-to-peak voltage in mV and the frequency in Hz.
+_FREQUENCY_NAME = re.compile(r"A_(?P<voltage>[\d.]+)_F_(?P<frequency>[\d.]+)")
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,8 @@ class Recording:
     sensor_size — the sensor's width and height in pixels.
     mean_frame — the mean of the recording's APS frames, the camera's ordinary
         brightness images, averaged over the color channels, rows by columns.
-    noted_period_ms — the vibration period noted in the filename, in ms.
+    noted_period_ms — the vibration period in ms, noted in the filename or
+        calculated from the frequency noted there.
     noted_peak_to_peak_mv — the sensor's peak-to-peak voltage noted in the
         filename, in mV.
     """
@@ -54,24 +57,31 @@ class Recording:
 
 
 def parse_filename(name: str) -> tuple[float, float]:
-    """Return the noted period in ms and peak-to-peak voltage in mV in a name.
+    """Return the period in ms and peak-to-peak voltage in mV that a name gives.
 
     Parameters
     ----------
-    name — a recording's filename without its extension, such as T_48.8_V_224.
+    name — a recording's filename without its extension, such as T_48.8_V_224
+        (period and voltage) or A_435.5_F_4.027 (voltage and frequency).
 
     Returns
     -------
     The period in ms and the peak-to-peak voltage in mV; both are 0 for a
     recording of the still plate.
     """
-    match = _FILENAME_PATTERN.fullmatch(name)
-    if match is None:
-        raise ValueError(
-            f"Recording name {name!r} does not have the form T_<ms>_V_<mV>"
-        )
+    period_match = _PERIOD_NAME.fullmatch(name)
+    if period_match is not None:
+        return float(period_match["period"]), float(period_match["voltage"])
 
-    return float(match["period"]), float(match["voltage"])
+    frequency_match = _FREQUENCY_NAME.fullmatch(name)
+    if frequency_match is not None:
+        period_ms = 1e3 / float(frequency_match["frequency"])
+        return period_ms, float(frequency_match["voltage"])
+
+    raise ValueError(
+        f"Recording name {name!r} has neither the form T_<ms>_V_<mV>"
+        " nor A_<mV>_F_<Hz>"
+    )
 
 
 def _read_mean_frame(reader: dv.io.MonoCameraRecording) -> npt.NDArray[np.float64]:

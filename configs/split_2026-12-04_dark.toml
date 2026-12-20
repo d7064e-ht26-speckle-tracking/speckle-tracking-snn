@@ -1,0 +1,25 @@
+# Split of the recordings from 2026-12-04 (data/2026-12-04_dark/), read by
+# src/speckle_tracking/splits.py. Each recording is its own motion condition.
+# There is no test set for now.
+#
+# Seven of the 20 recordings are left out, since the sign of their labels can't be
+# matched reliably: A_4.146_F_102.5, A_13.31_F_40.62, A_30.32_F_102.5,
+# A_30.62_F_15.29, A_37.99_F_10.38, A_48.30_F_1.035 and A_66.83_F_102.5.
+
+# 1.03 Hz, 4.03 Hz, 15.29 Hz and 40.63 Hz
+training = [
+    "A_325.9_F_1.033",
+    "A_624.0_F_1.031",
+    "A_52.60_F_4.027",
+    "A_435.5_F_4.027",
+    "A_1311_F_4.027",
+    "A_1678_F_4.027",
+    "A_253.9_F_15.29",
+    "A_887.6_F_15.29",
+    "A_109.5_F_40.63",
+    "A_246.6_F_40.63",
+]
+
+# Both recordings at 10.38 Hz, a frequency that isn't in the training set, and a new
+# amplitude at 15.29 Hz. All three lie inside the training frequencies and amplitudes.
+validation = ["A_356.9_F_10.38", "A_662.1_F_10.38", "A_584.6_F_15.29"]

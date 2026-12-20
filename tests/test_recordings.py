@@ -51,8 +51,13 @@ def test_parse_filename_reads_the_noted_values() -> None:
     assert parse_filename("T_0_V_0") == (0.0, 0.0)
 
 
+def test_parse_filename_converts_a_noted_frequency_to_a_period() -> None:
+    """A name with a voltage in mV and a frequency in Hz gives the period in ms."""
+    assert parse_filename("A_435.5_F_4") == (250.0, 435.5)
+
+
 def test_parse_filename_refuses_other_names() -> None:
-    """A name without T_ and V_ is refused, so a misnamed file can't get a label."""
+    """A name of neither form is refused, so a misnamed file can't get a label."""
     with pytest.raises(ValueError):
         parse_filename("recording_3")
 
