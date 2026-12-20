@@ -17,10 +17,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from speckle_tracking.dataset import WindowDataset, load_set
+from speckle_tracking.dataset import load_set
 from speckle_tracking.metrics import amplitude_and_phase_error, rmse
 from speckle_tracking.models import ConvSNN
 from speckle_tracking.run_config import read_run_config
+from speckle_tracking.training import predict
 
 COLUMNS = [
     "recording",
@@ -29,16 +30,6 @@ COLUMNS = [
     "amplitude_error_um",
     "phase_lag_deg",
 ]
-
-
-def _predict(model: ConvSNN, dataset: WindowDataset, batch_size: int) -> np.ndarray:
-    """Return the model's displacement in mm for every window of the dataset."""
-    model.eval()
-    outputs = []
-    with torch.no_grad():
-        for start in range(0, len(dataset), batch_size):
-            outputs.append(model(dataset.frames[start : start + batch_size]))
-    return torch.cat(outputs).numpy()
 
 
 def main() -> None:
@@ -57,7 +48,7 @@ def main() -> None:
     model = ConvSNN(dataset.frame_shape)
     model.load_state_dict(torch.load(run_folder / "model.pt"))
 
-    predicted = _predict(model, dataset, config.batch_size)
+    predicted = predict(model, dataset.frames, config.batch_size).numpy()
     target = dataset.displacement.numpy()
     window_recordings = np.array(dataset.window_recordings)
     after_warmup = np.s_[:, config.warmup_steps :]

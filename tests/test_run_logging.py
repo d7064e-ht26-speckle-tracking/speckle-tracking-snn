@@ -1,0 +1,125 @@
+"""Tests of logging a run in run_logging.py, on made-up windows.
+
+wandb runs in its offline mode, so the tests upload nothing and need no login.
+"""
+
+from dataclasses import fields
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+import wandb
+
+from speckle_tracking.dataset import WindowDataset
+from speckle_tracking.encoding import Crop, EncodingSettings
+from speckle_tracking.labels import SineLabel
+from speckle_tracking.models import ConvSNN
+from speckle_tracking.run_config import RunConfig
+from speckle_tracking.run_logging import (
+    RunLog,
+    relative_rmse_per_recording,
+    run_settings,
+)
+
+FRAME_SHAPE = (2, 8, 16)  # channels, rows, columns
+STEPS = 20
+WARMUP_STEPS = 5
+AMPLITUDES_MM = {"A_100_F_50": 0.05, "A_400.5_F_50": 0.2}  # mm, by recording name
+WINDOWS_PER_RECORDING = 2
+
+CONFIG = RunConfig(
+    name="made_up_run",
+    data_folder=Path("made_up"),
+    split_file=Path("split.toml"),
+    reference="A_100_F_50",
+    encoding=EncodingSettings(
+        reference_crop=Crop(top=0, left=0, height=32, width=64),
+        step_us=1000,
+        block_px=4,
+        window_steps=STEPS,
+    ),
+    warmup_steps=WARMUP_STEPS,
+    epochs=2,
+    batch_size=2,
+    learning_rate=1e-3,
+    seed=0,
+)
+
+
+@pytest.fixture
+def dataset() -> WindowDataset:
+    """Return a WindowDataset of made-up windows, built without any recordings.
+
+    Every recording in AMPLITUDES_MM has WINDOWS_PER_RECORDING windows of empty
+    frames, labeled with a 50 Hz sine wave of the recording's amplitude.
+    """
+    step_end_us = np.arange(1, WINDOWS_PER_RECORDING * STEPS + 1) * 1000
+    step_end_us = step_end_us.reshape(WINDOWS_PER_RECORDING, STEPS)
+    labels = {
+        name: SineLabel(f=50.0, A=amplitude, phi=0.0)
+        for name, amplitude in AMPLITUDES_MM.items()
+    }
+    displacement = np.concatenate(
+        [label.displacement(step_end_us) for label in labels.values()]
+    )
+
+    # Skips __init__, which reads the windows from .aedat4 files.
+    made_up = WindowDataset.__new__(WindowDataset)
+    made_up.labels = labels
+    made_up.window_recordings = [
+        name for name in labels for _ in range(WINDOWS_PER_RECORDING)
+    ]
+    made_up.step_end_us = np.concatenate([step_end_us] * len(labels))
+    made_up.displacement = torch.from_numpy(displacement.astype(np.float32))
+    made_up.frames = torch.zeros(len(displacement), STEPS, *FRAME_SHAPE)
+    return made_up
+
+
+def test_run_settings_hold_every_setting_and_the_recordings(
+    dataset: WindowDataset,
+) -> None:
+    """Every field of RunConfig is there, down to the crop, and each set's names."""
+    settings = run_settings(CONFIG, dataset, dataset)
+
+    assert {field.name for field in fields(RunConfig)} <= set(settings)
+    assert settings["encoding"]["reference_crop"]["width"] == 64
+    assert settings["recordings"]["validation"] == list(AMPLITUDES_MM)
+
+
+def test_relative_rmse_is_1_for_predicting_0_and_0_for_the_label(
+    dataset: WindowDataset,
+) -> None:
+    """Recording 1 predicted as its label gives 0; recording 2 as 0 gives 1."""
+    predicted = dataset.displacement.clone()
+    predicted[WINDOWS_PER_RECORDING:] = 0
+    # An error in the warm-up, which must not count.
+    predicted[:, :WARMUP_STEPS] = 1.0
+
+    relative_rmse = relative_rmse_per_recording(predicted, dataset, WARMUP_STEPS)
+
+    assert relative_rmse == {"A_100_F_50": 0.0, "A_400.5_F_50": 1.0}
+
+
+def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
+    dataset: WindowDataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Of three epochs, the second has the lowest validation RMSE and is kept."""
+    monkeypatch.setenv("WANDB_MODE", "offline")
+    monkeypatch.setenv("WANDB_SILENT", "true")
+    model = ConvSNN(FRAME_SHAPE)
+    predicted = torch.zeros_like(dataset.displacement)
+
+    with RunLog(CONFIG, dataset, dataset, model, tmp_path) as run_log:
+        assert wandb.run is not None
+        summary = wandb.run.summary
+        for epoch, validation_rmse_um in [(1, 90.0), (2, 70.0), (3, 80.0)]:
+            run_log.add_epoch(epoch, 100.0, validation_rmse_um, predicted, model)
+        run_log.add_validation_picture(predicted)
+
+        assert summary["best/epoch"] == 2
+        assert summary["best/val_rmse_um"] == 70.0
+        assert summary["val_recordings/A_400_5_F_50"] == 1.0
+        assert summary["decay_rate/lif1"] == pytest.approx(0.9)
+
+    assert (tmp_path / "validation_windows.png").exists()

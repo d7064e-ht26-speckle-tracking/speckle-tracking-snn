@@ -9,7 +9,7 @@ import math
 import torch
 
 from speckle_tracking.models import ConvSNN
-from speckle_tracking.training import displacement_loss, train_epoch, validation_loss
+from speckle_tracking.training import displacement_loss, predict, train_epoch
 
 SEED = 0
 FRAME_SHAPE = (2, 12, 16)  # channels, rows, columns
@@ -104,29 +104,26 @@ def test_train_epoch_lowers_the_loss_on_one_window() -> None:
     assert pass_losses[-1] < pass_losses[0]
 
 
-def test_validation_loss_leaves_the_weights_unchanged() -> None:
-    """Computing the validation loss doesn't update the model."""
-    frames, target = _windows()
+def test_predict_leaves_the_weights_unchanged() -> None:
+    """Running the model over the windows doesn't update it."""
+    frames, _ = _windows()
     model = _model()
     weights_before = _weights(model)
 
-    validation_loss(model, [(frames, target)], WARMUP_STEPS)
+    predict(model, frames, batch_size=WINDOWS)
 
     for before, after in zip(weights_before, model.parameters(), strict=True):
         assert torch.equal(before, after.detach())
 
 
-def test_validation_loss_is_the_mean_over_windows() -> None:
-    """Over batches of different sizes, the loss is the mean of each window's loss."""
-    frames, target = _windows()
-    batches = [(frames[:1], target[:1]), (frames[1:], target[1:])]
+def test_predict_gives_each_windows_output_in_order() -> None:
+    """Batches of uneven size give the same output as one window at a time."""
+    frames, _ = _windows()
     model = _model()
 
-    loss = validation_loss(model, batches, WARMUP_STEPS)
+    predicted = predict(model, frames, batch_size=WINDOWS - 1)
 
     with torch.no_grad():
-        window_losses = [
-            displacement_loss(model(frames[i : i + 1]), target[i : i + 1], WARMUP_STEPS)
-            for i in range(WINDOWS)
-        ]
-    assert math.isclose(loss, torch.stack(window_losses).mean().item(), rel_tol=1e-5)
+        one_at_a_time = torch.cat([model(window[None]) for window in frames])
+    assert predicted.shape == (WINDOWS, STEPS)
+    assert torch.allclose(predicted, one_at_a_time, atol=1e-5)

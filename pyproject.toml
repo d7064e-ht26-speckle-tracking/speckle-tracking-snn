@@ -5,10 +5,12 @@ description = "Surface displacement from laser speckle events with a spiking neu
 requires-python = ">=3.13"
 dependencies = [
     "dv-processing>=2.1.1",
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "scipy>=1.18.1",
     "snntorch>=1.0.0",
     "torch>=2.15.0",
+    "wandb>=0.32.0",
 ]
 
 [build-system]
@@ -27,6 +29,5 @@ torch = [{ index = "pytorch-cpu" }]
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
-    "matplotlib>=3.11.2",
     "pytest>=9.2.0",
 ]

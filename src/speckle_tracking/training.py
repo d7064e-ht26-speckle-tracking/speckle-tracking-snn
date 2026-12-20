@@ -8,7 +8,7 @@ Public API
 ----------
 displacement_loss — the mean squared displacement error after the warm-up.
 train_epoch — one pass over the training windows that updates the model.
-validation_loss — the loss over some windows, without updating the model.
+predict — the model's output for some windows, without updating the model.
 """
 
 from collections.abc import Iterable
@@ -64,18 +64,18 @@ def train_epoch(
 
 
 @torch.no_grad()
-def validation_loss(
-    model: nn.Module,
-    batches: Iterable[tuple[torch.Tensor, torch.Tensor]],
-    warmup_steps: int,
-) -> float:
-    """Return the mean loss per window over every batch, without updating the model."""
-    model.eval()
-    loss_sum = 0.0
-    windows = 0
-    for frames, target in batches:
-        loss = displacement_loss(model(frames), target, warmup_steps)
-        loss_sum += loss.item() * len(frames)
-        windows += len(frames)
+def predict(model: nn.Module, frames: torch.Tensor, batch_size: int) -> torch.Tensor:
+    """Return the model's displacement in mm for every window, without updating it.
 
-    return loss_sum / windows
+    Parameters
+    ----------
+    model — the SNN, taking frames and returning the displacement per time step.
+    frames — the frames of every window, such as WindowDataset.frames.
+    batch_size — the number of windows the model is run on at a time.
+
+    Returns
+    -------
+    The displacement, with shape (windows, time steps).
+    """
+    model.eval()
+    return torch.cat([model(batch) for batch in frames.split(batch_size)])

@@ -4,9 +4,14 @@ Usage, from the repo root:
 uv run scripts/train.py configs/run_first_pipeline.toml
 
 The outputs go to runs/<run name>/: copies of the run file and of its split file,
-the losses per epoch (losses.csv, RMSE in µm), and the trained model's weights
-(model.pt). A run whose folder already exists is refused, so that no earlier run
-is overwritten.
+the losses per epoch (losses.csv, RMSE in µm), the trained model's weights
+(model.pt), and a picture of the model's output on the validation recordings
+(validation_windows.png). A run whose folder already exists is refused, so that no
+earlier run is overwritten.
+
+The run's settings, scores and picture are also logged to Weights & Biases (wandb).
+Log in once with: uv run wandb login
+Set WANDB_MODE=offline to keep a run on this computer only.
 """
 
 import argparse
@@ -21,7 +26,8 @@ from torch.utils.data import DataLoader
 from speckle_tracking.dataset import load_set
 from speckle_tracking.models import ConvSNN
 from speckle_tracking.run_config import read_run_config
-from speckle_tracking.training import train_epoch, validation_loss
+from speckle_tracking.run_logging import RunLog
+from speckle_tracking.training import displacement_loss, predict, train_epoch
 
 RUNS_FOLDER = Path("runs")
 
@@ -50,33 +56,43 @@ def main() -> None:
     training = load_set(config, config.split_file, "training")
     validation = load_set(config, config.split_file, "validation")
     training_batches = DataLoader(training, batch_size=config.batch_size, shuffle=True)
-    validation_batches = DataLoader(validation, batch_size=config.batch_size)
 
     model = ConvSNN(training.frame_shape)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
 
-    with (output_folder / "losses.csv").open("w", newline="") as losses_file:
+    with (
+        RunLog(config, training, validation, model, output_folder) as run_log,
+        (output_folder / "losses.csv").open("w", newline="") as losses_file,
+    ):
         losses = csv.writer(losses_file)
         losses.writerow(["epoch", "training_rmse_um", "validation_rmse_um"])
         for epoch in range(1, config.epochs + 1):
             training_mse = train_epoch(
                 model, training_batches, optimizer, config.warmup_steps
             )
-            validation_mse = validation_loss(
-                model, validation_batches, config.warmup_steps
+            validation_predicted = predict(
+                model, validation.frames, config.batch_size
+            )
+            validation_mse = displacement_loss(
+                validation_predicted, validation.displacement, config.warmup_steps
             )
             training_rmse = _rmse_um(training_mse)
-            validation_rmse = _rmse_um(validation_mse)
+            validation_rmse = _rmse_um(validation_mse.item())
 
             losses.writerow([epoch, f"{training_rmse:.2f}", f"{validation_rmse:.2f}"])
             losses_file.flush()
+            run_log.add_epoch(
+                epoch, training_rmse, validation_rmse, validation_predicted, model
+            )
             print(
                 f"epoch {epoch:3d}: RMSE training {training_rmse:6.1f} µm,"
                 f" validation {validation_rmse:6.1f} µm",
                 flush=True,
             )
 
-    torch.save(model.state_dict(), output_folder / "model.pt")
+        torch.save(model.state_dict(), output_folder / "model.pt")
+        last_predicted = predict(model, validation.frames, config.batch_size)
+        run_log.add_validation_picture(last_predicted)
 
 
 if __name__ == "__main__":
