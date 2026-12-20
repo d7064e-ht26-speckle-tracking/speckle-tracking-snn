@@ -15,7 +15,7 @@ a `WindowDataset`: `train.py` for the training and validation sets,
 ```mermaid
 flowchart TD
     splittoml[("configs/split_*.toml")]
-    aedat[("data/2026-12-01_lights_on/*.aedat4")]
+    aedat[("data/&lt;date&gt;_&lt;lighting&gt;/*.aedat4")]
     runtoml[("configs/run_*.toml")]
 
     splittoml --> splits["splits.py<br>which recordings are in each set"]

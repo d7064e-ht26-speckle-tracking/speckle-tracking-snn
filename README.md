@@ -19,9 +19,10 @@ which requires signing in with an LTU account. Download them into `data/`,
 which Git ignores, keeping each recording session in its own folder:
 
 - `data/2026-12-01_lights_on/`: six recordings taken with the room lights
-  on. The run files in `configs/` read these.
+  on, read by `configs/run_first_pipeline.toml`.
 - `data/2026-12-04_dark/`: 20 recordings at varied amplitudes and
-  frequencies, taken in the dark. No run file reads these yet.
+  frequencies, taken in the dark. `configs/run_dark_baseline.toml` reads 13
+  of them.
 
 A recording's file name holds its vibration, as read from the distance
 sensor's curve on the oscilloscope. The sensor gives 1 V per mm, so the
