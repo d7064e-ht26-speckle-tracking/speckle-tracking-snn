@@ -1,9 +1,17 @@
 """Spiking neural networks that estimate the plate's displacement at each time step.
 
+A run file's [model] section names one of these classes and gives a value for each
+of its other arguments. The arguments have no default values, so a setting left out
+of the run file stops the run instead of being used without being logged.
+
 Public API
 ----------
 ConvSNN — a compact convolutional SNN with a non-spiking output neuron.
+build_model — the untrained model that a run file's [model] section describes.
 """
+
+from collections.abc import Sequence
+from typing import Any
 
 import snntorch as snn
 import torch
@@ -24,7 +32,12 @@ class ConvSNN(nn.Module):
     every time step. Every layer's membrane decay rate beta is learned.
     """
 
-    def __init__(self, input_shape: tuple[int, int, int], beta: float = 0.9) -> None:
+    def __init__(
+        self,
+        input_shape: tuple[int, int, int],
+        beta: float,
+        conv_channels: Sequence[int],
+    ) -> None:
         """Build the layers.
 
         Parameters
@@ -32,17 +45,22 @@ class ConvSNN(nn.Module):
         input_shape — the channels, rows and columns of one frame, such as
             WindowDataset.frame_shape.
         beta — the starting membrane decay rate per time step of every layer.
+        conv_channels — the number of output channels of each of the two
+            convolution layers.
         """
         super().__init__()
+        self._channels1, self._channels2 = conv_channels
         channels, rows, columns = input_shape
         pooled_rows = rows // _POOLING // _POOLING
         pooled_columns = columns // _POOLING // _POOLING
 
-        self.conv1 = nn.Conv2d(channels, 8, kernel_size=3, padding=1)
+        self.conv1 = nn.Conv2d(channels, self._channels1, kernel_size=3, padding=1)
         self.lif1 = snn.Leaky(beta=beta, learn_beta=True)
-        self.conv2 = nn.Conv2d(8, 16, kernel_size=3, padding=1)
+        self.conv2 = nn.Conv2d(
+            self._channels1, self._channels2, kernel_size=3, padding=1
+        )
         self.lif2 = snn.Leaky(beta=beta, learn_beta=True)
-        self.readout = nn.Linear(16 * pooled_rows * pooled_columns, 1)
+        self.readout = nn.Linear(self._channels2 * pooled_rows * pooled_columns, 1)
         self.output_neuron = snn.Leaky(
             beta=beta, learn_beta=True, reset_mechanism="none"
         )
@@ -62,10 +80,12 @@ class ConvSNN(nn.Module):
         The output neuron's membrane potential, with shape (batch, time steps).
         """
         batch, steps, _, rows, columns = frames.shape
-        mem1 = frames.new_zeros(batch, 8, rows // _POOLING, columns // _POOLING)
+        mem1 = frames.new_zeros(
+            batch, self._channels1, rows // _POOLING, columns // _POOLING
+        )
         pooled_rows = rows // _POOLING // _POOLING
         pooled_columns = columns // _POOLING // _POOLING
-        mem2 = frames.new_zeros(batch, 16, pooled_rows, pooled_columns)
+        mem2 = frames.new_zeros(batch, self._channels2, pooled_rows, pooled_columns)
         mem_output = frames.new_zeros(batch, 1)
 
         outputs = []
@@ -79,3 +99,30 @@ class ConvSNN(nn.Module):
             outputs.append(mem_output)
 
         return torch.stack(outputs, dim=1).reshape(batch, steps)
+
+
+# The classes that the name in a run file's [model] section can choose between.
+_MODEL_CLASSES: dict[str, type[nn.Module]] = {"ConvSNN": ConvSNN}
+
+
+def build_model(
+    settings: dict[str, Any], input_shape: tuple[int, int, int]
+) -> nn.Module:
+    """Return the untrained model that a run file's [model] section describes.
+
+    Raises ValueError if no model class has the given name, and TypeError if a
+    setting is missing or isn't an argument of the class.
+
+    Parameters
+    ----------
+    settings — the [model] section: the name of the model class, and a value for
+        each of its arguments except input_shape.
+    input_shape — the channels, rows and columns of one frame, such as
+        WindowDataset.frame_shape.
+    """
+    name = settings["name"]
+    if name not in _MODEL_CLASSES:
+        raise ValueError(f"Unknown model {name!r}; known are {list(_MODEL_CLASSES)}")
+
+    arguments = {key: value for key, value in settings.items() if key != "name"}
+    return _MODEL_CLASSES[name](input_shape, **arguments)

@@ -1,6 +1,6 @@
 """The settings of one training run, read from a TOML file in configs/.
 
-A run file names the recordings and the split, and holds the encoding and
+A run file names the recordings and the split, and holds the encoding, model and
 training settings, so that a run can be repeated exactly and two runs can be
 compared by comparing their files.
 
@@ -13,6 +13,7 @@ read_run_config — read a run file into a RunConfig.
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from speckle_tracking.encoding import Crop, EncodingSettings
 
@@ -29,6 +30,8 @@ class RunConfig:
     reference — the recording that sets the sign of every label and the
         position of the crop.
     encoding — the crop, time step, block size and window length.
+    model — the name of the model class and its settings, which differ between
+        classes and are read by models.build_model.
     warmup_steps — the time steps at the start of each window left out of the loss.
     epochs — the number of passes over the training windows.
     batch_size — the number of windows per optimizer step.
@@ -42,6 +45,7 @@ class RunConfig:
     split_file: Path
     reference: str
     encoding: EncodingSettings
+    model: dict[str, Any]
     warmup_steps: int
     epochs: int
     batch_size: int
@@ -67,6 +71,7 @@ def read_run_config(path: Path) -> RunConfig:
             block_px=encoding["block_px"],
             window_steps=encoding["window_steps"],
         ),
+        model=settings["model"],
         warmup_steps=training["warmup_steps"],
         epochs=training["epochs"],
         batch_size=training["batch_size"],

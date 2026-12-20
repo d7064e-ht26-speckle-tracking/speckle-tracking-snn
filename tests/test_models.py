@@ -1,8 +1,9 @@
 """Tests of the SNN in models.py, untrained, on frames of random event counts."""
 
+import pytest
 import torch
 
-from speckle_tracking.models import ConvSNN
+from speckle_tracking.models import ConvSNN, build_model
 
 SEED = 0
 FRAME_SHAPE = (2, 30, 70)  # channels, rows, columns; 30 and 70 aren't multiples of 4
@@ -10,6 +11,7 @@ BATCH = 3
 STEPS = 20
 LAST_KEPT_STEP = 9
 EVENTS_PER_BLOCK = 2.0  # the mean event count per block and time step
+SETTINGS = {"name": "ConvSNN", "beta": 0.8, "conv_channels": [4, 6]}
 
 
 def _model_and_frames() -> tuple[ConvSNN, torch.Tensor]:
@@ -19,7 +21,7 @@ def _model_and_frames() -> tuple[ConvSNN, torch.Tensor]:
     counts. The seed fixes both the model's weights and the counts.
     """
     torch.manual_seed(SEED)
-    model = ConvSNN(FRAME_SHAPE)
+    model = ConvSNN(FRAME_SHAPE, beta=0.9, conv_channels=(8, 16))
     mean_counts = torch.full((BATCH, STEPS, *FRAME_SHAPE), EVENTS_PER_BLOCK)
     frames = torch.poisson(mean_counts)
     return model, frames
@@ -61,3 +63,28 @@ def test_conv_snn_starts_every_window_from_rest() -> None:
         alone_output = model(frames[1:2])
 
     assert torch.allclose(alone_output[0], batch_output[1], atol=1e-6)
+
+
+def test_build_model_uses_the_settings() -> None:
+    """The model is of the named class, with the given decay rate and channels."""
+    model = build_model(SETTINGS, FRAME_SHAPE)
+
+    assert isinstance(model, ConvSNN)
+    assert model.lif1.beta.item() == pytest.approx(0.8)
+    assert (model.conv1.out_channels, model.conv2.out_channels) == (4, 6)
+
+
+def test_build_model_refuses_an_unknown_model() -> None:
+    """A name that isn't a model class is refused."""
+    with pytest.raises(ValueError, match="Unknown model"):
+        build_model(SETTINGS | {"name": "OtherSNN"}, FRAME_SHAPE)
+
+
+def test_build_model_refuses_missing_and_unknown_settings() -> None:
+    """No setting gets a default value, and a misspelled one isn't ignored."""
+    without_beta = {key: value for key, value in SETTINGS.items() if key != "beta"}
+
+    with pytest.raises(TypeError, match="beta"):
+        build_model(without_beta, FRAME_SHAPE)
+    with pytest.raises(TypeError, match="betta"):
+        build_model(SETTINGS | {"betta": 0.9}, FRAME_SHAPE)

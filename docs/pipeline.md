@@ -19,7 +19,7 @@ flowchart TD
     runtoml[("configs/run_*.toml")]
 
     splittoml --> splits["splits.py<br>which recordings are in each set"]
-    runtoml --> run_config["run_config.py<br>encoding and training settings"]
+    runtoml --> run_config["run_config.py<br>encoding, model and training settings"]
 
     splits --> recordings["recordings.py<br>read the events"]
     aedat --> recordings

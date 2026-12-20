@@ -14,7 +14,7 @@ import wandb
 from speckle_tracking.dataset import WindowDataset
 from speckle_tracking.encoding import Crop, EncodingSettings
 from speckle_tracking.labels import SineLabel
-from speckle_tracking.models import ConvSNN
+from speckle_tracking.models import build_model
 from speckle_tracking.run_config import RunConfig
 from speckle_tracking.run_logging import (
     RunLog,
@@ -39,6 +39,7 @@ CONFIG = RunConfig(
         block_px=4,
         window_steps=STEPS,
     ),
+    model={"name": "ConvSNN", "beta": 0.9, "conv_channels": [8, 16]},
     warmup_steps=WARMUP_STEPS,
     epochs=2,
     batch_size=2,
@@ -79,11 +80,12 @@ def dataset() -> WindowDataset:
 def test_run_settings_hold_every_setting_and_the_recordings(
     dataset: WindowDataset,
 ) -> None:
-    """Every field of RunConfig is there, down to the crop, and each set's names."""
+    """Every field of RunConfig is there, with the crop and model, and the names."""
     settings = run_settings(CONFIG, dataset, dataset)
 
     assert {field.name for field in fields(RunConfig)} <= set(settings)
     assert settings["encoding"]["reference_crop"]["width"] == 64
+    assert settings["model"] == CONFIG.model
     assert settings["recordings"]["validation"] == list(AMPLITUDES_MM)
 
 
@@ -107,7 +109,7 @@ def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
     """Of three epochs, the second has the lowest validation RMSE and is kept."""
     monkeypatch.setenv("WANDB_MODE", "offline")
     monkeypatch.setenv("WANDB_SILENT", "true")
-    model = ConvSNN(FRAME_SHAPE)
+    model = build_model(CONFIG.model, FRAME_SHAPE)
     predicted = torch.zeros_like(dataset.displacement)
 
     with RunLog(CONFIG, dataset, dataset, model, tmp_path) as run_log:

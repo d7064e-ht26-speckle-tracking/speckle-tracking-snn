@@ -19,7 +19,7 @@ import torch
 
 from speckle_tracking.dataset import load_set
 from speckle_tracking.metrics import amplitude_and_phase_error, rmse
-from speckle_tracking.models import ConvSNN
+from speckle_tracking.models import build_model
 from speckle_tracking.run_config import read_run_config
 from speckle_tracking.training import predict
 
@@ -45,7 +45,7 @@ def main() -> None:
     config = read_run_config(run_folder / f"{run_folder.name}.toml")
     # The copy saved at training time, the split the model was trained with.
     dataset = load_set(config, run_folder / config.split_file.name, arguments.set)
-    model = ConvSNN(dataset.frame_shape)
+    model = build_model(config.model, dataset.frame_shape)
     model.load_state_dict(torch.load(run_folder / "model.pt"))
 
     predicted = predict(model, dataset.frames, config.batch_size).numpy()

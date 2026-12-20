@@ -24,7 +24,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from speckle_tracking.dataset import load_set
-from speckle_tracking.models import ConvSNN
+from speckle_tracking.models import build_model
 from speckle_tracking.run_config import read_run_config
 from speckle_tracking.run_logging import RunLog
 from speckle_tracking.training import displacement_loss, predict, train_epoch
@@ -46,19 +46,20 @@ def main() -> None:
     run_file: Path = parser.parse_args().run_file
 
     config = read_run_config(run_file)
-    output_folder = RUNS_FOLDER / config.name
-    output_folder.mkdir(parents=True, exist_ok=False)
-    shutil.copy(run_file, output_folder / run_file.name)
-    # Evaluation reads this copy, so later edits to the split file don't change it.
-    shutil.copy(config.split_file, output_folder / config.split_file.name)
-
     torch.manual_seed(config.seed)
     training = load_set(config, config.split_file, "training")
     validation = load_set(config, config.split_file, "validation")
     training_batches = DataLoader(training, batch_size=config.batch_size, shuffle=True)
 
-    model = ConvSNN(training.frame_shape)
+    model = build_model(config.model, training.frame_shape)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+
+    # Made only now, so a run file that can't be used leaves no folder behind.
+    output_folder = RUNS_FOLDER / config.name
+    output_folder.mkdir(parents=True, exist_ok=False)
+    shutil.copy(run_file, output_folder / run_file.name)
+    # Evaluation reads this copy, so later edits to the split file don't change it.
+    shutil.copy(config.split_file, output_folder / config.split_file.name)
 
     with (
         RunLog(config, training, validation, model, output_folder) as run_log,

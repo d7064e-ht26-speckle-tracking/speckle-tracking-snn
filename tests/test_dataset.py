@@ -172,6 +172,7 @@ def _run_config(split_file: Path) -> RunConfig:
         split_file=split_file,
         reference=REFERENCE_NAME,
         encoding=SETTINGS,
+        model={},
         warmup_steps=0,
         epochs=1,
         batch_size=1,

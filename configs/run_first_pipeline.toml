@@ -13,6 +13,12 @@ step_us = 1000
 block_px = 4
 window_steps = 200
 
+[model]
+# A class in src/speckle_tracking/models.py; the other lines are its arguments.
+name = "ConvSNN"
+beta = 0.9
+conv_channels = [8, 16]
+
 [training]
 # 50 ms at 1 ms per step, left out of the loss at the start of each window.
 warmup_steps = 50
