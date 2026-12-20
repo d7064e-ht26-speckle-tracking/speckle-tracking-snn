@@ -63,20 +63,59 @@ from *Setup* as the kernel.
 
 ## Usage
 
-Run these from the repo root. Train a model as a run file in `configs/`
-describes; the model, its losses and a picture of its output go to a folder
-in `runs/` named after the run file:
+Run these commands from the repo root, with the recordings from 2026-12-04 in
+`data/2026-12-04_dark/`.
 
-    uv run scripts/train.py configs/run_first_pipeline.toml
+Train a model with the settings in a run file, here
+`configs/run_dark_baseline.toml`:
 
-With `--wandb` at the end of the command, the run also appears under the same
-name in the wandb project `speckle-tracking-snn`.
+    uv run scripts/train.py configs/run_dark_baseline.toml
 
-Evaluate the trained model on one set of recordings (`training`,
-`validation` or `test`):
+The 20 epochs take a few minutes on a CPU. The model, its error after each
+epoch and a picture of its output go to `runs/run_dark_baseline/`, a folder
+named after the run file. Git ignores `runs/`, so trained models stay on your
+own computer. With `--wandb` at the end of the command, the run also appears
+under the same name in the wandb project `speckle-tracking-snn`.
 
-    uv run scripts/evaluate.py runs/run_first_pipeline --set validation
+Evaluate the trained model on the validation recordings, or on the training
+recordings with `--set training`. Neither session has test recordings set
+aside yet.
 
-Run the tests:
+    uv run scripts/evaluate.py runs/run_dark_baseline --set validation
+
+This prints each recording's error and saves it to the run's folder.
+
+Run the tests of the code, which don't need the recordings:
 
     uv run pytest
+
+### Try your own settings
+
+1. Copy `configs/run_dark_baseline.toml` to a new file in `configs/`, named
+   after what you test, such as `run_dark_larger_batches.toml`.
+2. Change a setting in the copy, such as `batch_size`. Changing one at a time
+   shows what each does.
+3. Train and evaluate it with the commands above, using the new name.
+
+Training refuses a run file whose folder in `runs/` already exists, so that
+no earlier result is overwritten. To train it again, rename the run file or
+delete the folder.
+
+Which recordings are used for training and validation is set in the split file
+that the run file names, such as `configs/split_2026-12-04_dark.toml`.
+
+## Results so far
+
+The SNN has been trained once on the recordings from 2026-12-04, with settings
+that haven't been tuned (`configs/run_dark_baseline.toml`). Its output follows
+the vibration, also at 10.38 Hz, a frequency it wasn't trained on, but it is
+noisy, lags behind, and is shifted by a constant offset.
+
+The error is the root mean square error (RMSE) of the displacement. On the
+validation recordings, it is still larger than that of a model that always
+answers 0:
+
+| Recordings | SNN | Always answering 0 |
+|---|---|---|
+| Training | 205 µm | 259 µm |
+| Validation | 210 µm | 197 µm |
