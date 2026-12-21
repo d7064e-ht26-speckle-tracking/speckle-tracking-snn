@@ -29,14 +29,18 @@ class ConvSNN(nn.Module):
     max pooling and a layer of leaky integrate-and-fire (LIF) neurons, then
     through a linear layer into one output neuron. The output neuron is never reset,
     so its membrane potential is a continuous value, read as the displacement at
-    every time step. Every layer's membrane decay rate beta is learned.
+    every time step. Every layer's membrane decay rate beta is learned. If the
+    model is recurrent, the second LIF layer also receives its own spikes from the
+    step before, through a 3 x 3 convolution.
     """
 
     def __init__(
         self,
         input_shape: tuple[int, int, int],
         beta: float,
+        output_beta: float,
         conv_channels: Sequence[int],
+        recurrent: bool,
     ) -> None:
         """Build the layers.
 
@@ -44,12 +48,18 @@ class ConvSNN(nn.Module):
         ----------
         input_shape — the channels, rows and columns of one frame, such as
             WindowDataset.frame_shape.
-        beta — the starting membrane decay rate per time step of every layer.
+        beta — the starting membrane decay rate per time step of the two LIF
+            layers.
+        output_beta — the starting membrane decay rate per time step of the output
+            neuron, which sets how long the output remembers earlier steps.
         conv_channels — the number of output channels of each of the two
             convolution layers.
+        recurrent — whether the second LIF layer receives its own spikes from the
+            step before.
         """
         super().__init__()
         self._channels1, self._channels2 = conv_channels
+        self._recurrent = recurrent
         channels, rows, columns = input_shape
         pooled_rows = rows // _POOLING // _POOLING
         pooled_columns = columns // _POOLING // _POOLING
@@ -59,10 +69,18 @@ class ConvSNN(nn.Module):
         self.conv2 = nn.Conv2d(
             self._channels1, self._channels2, kernel_size=3, padding=1
         )
-        self.lif2 = snn.Leaky(beta=beta, learn_beta=True)
+        if recurrent:
+            self.lif2: snn.LIF = snn.RLeaky(
+                beta=beta,
+                learn_beta=True,
+                conv2d_channels=self._channels2,
+                kernel_size=3,
+            )
+        else:
+            self.lif2 = snn.Leaky(beta=beta, learn_beta=True)
         self.readout = nn.Linear(self._channels2 * pooled_rows * pooled_columns, 1)
         self.output_neuron = snn.Leaky(
-            beta=beta, learn_beta=True, reset_mechanism="none"
+            beta=output_beta, learn_beta=True, reset_mechanism="none"
         )
 
     def forward(self, frames: torch.Tensor) -> torch.Tensor:
@@ -86,6 +104,7 @@ class ConvSNN(nn.Module):
         pooled_rows = rows // _POOLING // _POOLING
         pooled_columns = columns // _POOLING // _POOLING
         mem2 = frames.new_zeros(batch, self._channels2, pooled_rows, pooled_columns)
+        spikes2 = frames.new_zeros(batch, self._channels2, pooled_rows, pooled_columns)
         mem_output = frames.new_zeros(batch, 1)
 
         outputs = []
@@ -93,7 +112,10 @@ class ConvSNN(nn.Module):
             current1 = functional.max_pool2d(self.conv1(frames[:, step]), _POOLING)
             spikes1, mem1 = self.lif1(current1, mem1)
             current2 = functional.max_pool2d(self.conv2(spikes1), _POOLING)
-            spikes2, mem2 = self.lif2(current2, mem2)
+            if self._recurrent:
+                spikes2, mem2 = self.lif2(current2, spikes2, mem2)
+            else:
+                spikes2, mem2 = self.lif2(current2, mem2)
             current_output = self.readout(spikes2.flatten(start_dim=1))
             _, mem_output = self.output_neuron(current_output, mem_output)
             outputs.append(mem_output)

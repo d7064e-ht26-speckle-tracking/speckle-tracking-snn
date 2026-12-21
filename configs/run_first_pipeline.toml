@@ -17,7 +17,9 @@ window_steps = 200
 # A class in src/speckle_tracking/models.py; the other lines are its arguments.
 name = "ConvSNN"
 beta = 0.9
+output_beta = 0.9
 conv_channels = [8, 16]
+recurrent = false
 
 [training]
 # 50 ms at 1 ms per step, left out of the loss at the start of each window.

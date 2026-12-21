@@ -97,7 +97,7 @@ def _decay_rates(model: nn.Module) -> dict[str, float]:
     return {
         name: float(layer.beta.detach().clamp(0, 1))
         for name, layer in model.named_modules()
-        if isinstance(layer, snn.Leaky)
+        if isinstance(layer, snn.LIF)
     }
 
 

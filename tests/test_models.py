@@ -11,17 +11,33 @@ BATCH = 3
 STEPS = 20
 LAST_KEPT_STEP = 9
 EVENTS_PER_BLOCK = 2.0  # the mean event count per block and time step
-SETTINGS = {"name": "ConvSNN", "beta": 0.8, "conv_channels": [4, 6]}
+SETTINGS = {
+    "name": "ConvSNN",
+    "beta": 0.8,
+    "output_beta": 0.95,
+    "conv_channels": [4, 6],
+    "recurrent": False,
+}
 
 
-def _model_and_frames() -> tuple[ConvSNN, torch.Tensor]:
+def _model_and_frames(recurrent: bool = False) -> tuple[ConvSNN, torch.Tensor]:
     """Return an untrained ConvSNN and a batch of frames of random event counts.
 
     The frames have shape (BATCH, STEPS, *FRAME_SHAPE), with Poisson-distributed
     counts. The seed fixes both the model's weights and the counts.
+
+    Parameters
+    ----------
+    recurrent — whether the second LIF layer receives its own spikes.
     """
     torch.manual_seed(SEED)
-    model = ConvSNN(FRAME_SHAPE, beta=0.9, conv_channels=(8, 16))
+    model = ConvSNN(
+        FRAME_SHAPE,
+        beta=0.9,
+        output_beta=0.9,
+        conv_channels=(8, 16),
+        recurrent=recurrent,
+    )
     mean_counts = torch.full((BATCH, STEPS, *FRAME_SHAPE), EVENTS_PER_BLOCK)
     frames = torch.poisson(mean_counts)
     return model, frames
@@ -37,9 +53,10 @@ def test_conv_snn_gives_one_output_per_time_step() -> None:
     assert output.shape == (BATCH, STEPS)
 
 
-def test_conv_snn_is_causal() -> None:
+@pytest.mark.parametrize("recurrent", [False, True])
+def test_conv_snn_is_causal(recurrent: bool) -> None:
     """Changing frames after a step leaves the outputs up to that step unchanged."""
-    model, frames = _model_and_frames()
+    model, frames = _model_and_frames(recurrent)
     changed_frames = frames.clone()
     changed_frames[:, LAST_KEPT_STEP + 1 :] += 1
     kept = slice(0, LAST_KEPT_STEP + 1)
@@ -54,9 +71,10 @@ def test_conv_snn_is_causal() -> None:
     assert not torch.allclose(changed_output[:, later], output[:, later])
 
 
-def test_conv_snn_starts_every_window_from_rest() -> None:
+@pytest.mark.parametrize("recurrent", [False, True])
+def test_conv_snn_starts_every_window_from_rest(recurrent: bool) -> None:
     """A window gives the same output alone as in a batch with other windows."""
-    model, frames = _model_and_frames()
+    model, frames = _model_and_frames(recurrent)
 
     with torch.no_grad():
         batch_output = model(frames)
@@ -71,6 +89,7 @@ def test_build_model_uses_the_settings() -> None:
 
     assert isinstance(model, ConvSNN)
     assert model.lif1.beta.item() == pytest.approx(0.8)
+    assert model.output_neuron.beta.item() == pytest.approx(0.95)
     assert (model.conv1.out_channels, model.conv2.out_channels) == (4, 6)
 
 

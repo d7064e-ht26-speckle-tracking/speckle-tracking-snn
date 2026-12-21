@@ -44,7 +44,13 @@ def _windows() -> tuple[torch.Tensor, torch.Tensor]:
 def _model() -> ConvSNN:
     """Return an untrained ConvSNN whose weights are fixed by the seed."""
     torch.manual_seed(SEED)
-    return ConvSNN(FRAME_SHAPE, beta=0.9, conv_channels=(8, 16))
+    return ConvSNN(
+        FRAME_SHAPE,
+        beta=0.9,
+        output_beta=0.9,
+        conv_channels=(8, 16),
+        recurrent=False,
+    )
 
 
 def _weights(model: ConvSNN) -> list[torch.Tensor]:
