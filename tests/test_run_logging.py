@@ -21,6 +21,7 @@ from speckle_tracking.run_logging import (
     RunLog,
     relative_rmse_per_recording,
     run_settings,
+    sine_fit_errors_per_recording,
 )
 
 FRAME_SHAPE = (2, 8, 16)  # channels, rows, columns
@@ -110,6 +111,25 @@ def test_relative_rmse_is_1_for_predicting_0_and_0_for_the_label(
     assert relative_rmse == {"A_100_F_50": 0.0, "A_400.5_F_50": 1.0}
 
 
+def test_sine_fit_errors_are_0_for_the_label_and_skip_a_still_plate(
+    dataset: WindowDataset,
+) -> None:
+    """The label as output gives no errors; a still plate's recording is left out."""
+    predicted = dataset.displacement.clone()
+    # An error in the warm-up, which must not count.
+    predicted[:, :WARMUP_STEPS] = 1.0
+    dataset.labels["A_100_F_50"] = SineLabel(f=0.0, A=0.0, phi=0.0)
+
+    errors = sine_fit_errors_per_recording(predicted, dataset, WARMUP_STEPS)
+
+    assert list(errors) == ["A_400.5_F_50"]
+    recording_errors = errors["A_400.5_F_50"]
+    assert recording_errors.amplitude_error == pytest.approx(0, abs=1e-6)
+    assert recording_errors.lag_deg == pytest.approx(0, abs=1e-3)
+    assert recording_errors.offset == pytest.approx(0, abs=1e-6)
+    assert recording_errors.noise == pytest.approx(0, abs=1e-6)
+
+
 def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
     dataset: WindowDataset, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -129,6 +149,9 @@ def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
         assert summary["best/epoch"] == 2
         assert summary["best/val_rmse_um"] == 70.0
         assert summary["val_recordings/A_400_5_F_50"] == 1.0
+        # Predicting 0 fits a sine wave of amplitude 0 and no offset.
+        assert summary["val_amplitude_error_um/A_400_5_F_50"] == pytest.approx(-200)
+        assert summary["val_offset_um/A_400_5_F_50"] == pytest.approx(0)
         assert summary["decay_rate/lif1"] == pytest.approx(0.9)
 
     assert (tmp_path / "validation_windows.png").exists()

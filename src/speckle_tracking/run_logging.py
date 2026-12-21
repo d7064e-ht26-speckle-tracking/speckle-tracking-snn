@@ -5,15 +5,18 @@ picture of the validation windows is saved, in the run's folder.
 
 The wandb run's config holds every setting of the run file, so a setting added to
 RunConfig is logged without any change here. Scores are named train/, val/,
-val_recordings/ or decay_rate/, and wandb shows each prefix as its own section.
-Each RMSE is also given relative to the RMSE of always predicting 0, so a value
-below 1 means that the model has learned something.
+val_recordings/, val_amplitude_error_um/, val_phase_lag_deg/, val_phase_lag_ms/,
+val_offset_um/, val_noise_um/ or decay_rate/, and wandb shows each prefix as its own
+section. Each RMSE is also given relative to the RMSE of always predicting 0, so a
+value below 1 means that the model has learned something.
 
 Public API
 ----------
 RunLog — the wandb run of one training run.
 run_settings — every setting of a run, and the recordings in each set.
 relative_rmse_per_recording — each recording's RMSE relative to predicting 0.
+sine_fit_errors_per_recording — each recording's amplitude error, phase lag, offset
+    and noise.
 draw_validation_windows — the model's output and the label, one window per recording.
 """
 
@@ -30,7 +33,7 @@ from matplotlib.figure import Figure
 from torch import nn
 
 from speckle_tracking.dataset import WindowDataset
-from speckle_tracking.metrics import rmse
+from speckle_tracking.metrics import SineFitErrors, rmse, sine_fit_errors
 from speckle_tracking.run_config import RunConfig
 
 WANDB_PROJECT = "speckle-tracking-snn"
@@ -90,6 +93,49 @@ def relative_rmse_per_recording(
         relative_rmse[name] = recording_rmse_um / zero_rmse_um
 
     return relative_rmse
+
+
+def sine_fit_errors_per_recording(
+    predicted: torch.Tensor, dataset: WindowDataset, warmup_steps: int
+) -> dict[str, SineFitErrors]:
+    """Return each moving recording's amplitude error, phase lag, offset and noise.
+
+    A still plate's recording is left out, since its label has no phase.
+
+    Parameters
+    ----------
+    predicted — the model's displacement in mm for every window of the dataset,
+        with shape (windows, time steps).
+    dataset — the windows and labels the model was run on.
+    warmup_steps — the time steps at the start of each window left out.
+    """
+    window_recordings = np.array(dataset.window_recordings)
+    after_warmup = np.s_[:, warmup_steps:]
+
+    errors = {}
+    for name, label in dataset.labels.items():
+        if label.A == 0:
+            continue
+        in_recording = window_recordings == name
+        t = dataset.step_end_us[in_recording][after_warmup].ravel()
+        recording_predicted = predicted.numpy()[in_recording][after_warmup].ravel()
+        errors[name] = sine_fit_errors(t, recording_predicted, label)
+
+    return errors
+
+
+def _sine_fit_scores(errors: dict[str, SineFitErrors]) -> dict[str, float]:
+    """Return the wandb scores of each recording's sine-fit errors, in µm and ms."""
+    scores = {}
+    for name, recording_errors in errors.items():
+        # wandb can read a period in a score's name as a nested key.
+        key = name.replace(".", "_")
+        scores[f"val_amplitude_error_um/{key}"] = recording_errors.amplitude_error * 1e3
+        scores[f"val_phase_lag_deg/{key}"] = recording_errors.lag_deg
+        scores[f"val_phase_lag_ms/{key}"] = recording_errors.lag_ms
+        scores[f"val_offset_um/{key}"] = recording_errors.offset * 1e3
+        scores[f"val_noise_um/{key}"] = recording_errors.noise * 1e3
+    return scores
 
 
 def _decay_rates(model: nn.Module) -> dict[str, float]:
@@ -249,6 +295,10 @@ class RunLog:
         for name, value in relative_rmse.items():
             # wandb can read a period in a score's name as a nested key.
             scores[f"val_recordings/{name.replace('.', '_')}"] = value
+        sine_errors = sine_fit_errors_per_recording(
+            validation_predicted, self._validation, self._warmup_steps
+        )
+        scores |= _sine_fit_scores(sine_errors)
         for name, decay_rate in _decay_rates(model).items():
             scores[f"decay_rate/{name}"] = decay_rate
         self._run.log(scores, step=epoch, commit=True)

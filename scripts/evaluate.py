@@ -6,8 +6,9 @@ uv run scripts/evaluate.py runs/run_first_pipeline [--set training|validation|te
 The model is evaluated as it was trained: on windows that each start from rest,
 scored after the warm-up. For each recording, the script prints and saves to
 evaluation_<set>.csv in the run's folder: the RMSE, the RMSE of always
-predicting 0, the amplitude error (all in µm), and the phase lag in degrees,
-positive when the output lags behind the label.
+predicting 0, the amplitude error (all in µm), the phase lag in degrees and in ms,
+positive when the output lags behind the label, the offset, positive when the
+output is too high, and the noise around the fitted sine wave (both in µm).
 """
 
 import argparse
@@ -18,7 +19,7 @@ import numpy as np
 import torch
 
 from speckle_tracking.dataset import load_set
-from speckle_tracking.metrics import amplitude_and_phase_error, rmse
+from speckle_tracking.metrics import rmse, sine_fit_errors
 from speckle_tracking.models import build_model
 from speckle_tracking.run_config import read_run_config
 from speckle_tracking.training import predict
@@ -29,6 +30,9 @@ COLUMNS = [
     "zero_rmse_um",
     "amplitude_error_um",
     "phase_lag_deg",
+    "phase_lag_ms",
+    "offset_um",
+    "noise_um",
 ]
 
 
@@ -60,16 +64,17 @@ def main() -> None:
         recording_target = target[in_recording][after_warmup].ravel()
         times = dataset.step_end_us[in_recording][after_warmup].ravel()
 
-        amplitude_error, phase_lag = amplitude_and_phase_error(
-            times, recording_predicted, label
-        )
+        errors = sine_fit_errors(times, recording_predicted, label)
         results.append(
             [
                 name,
                 rmse(recording_predicted, recording_target) * 1e3,
                 rmse(np.zeros_like(recording_target), recording_target) * 1e3,
-                amplitude_error * 1e3,
-                phase_lag,
+                errors.amplitude_error * 1e3,
+                errors.lag_deg,
+                errors.lag_ms,
+                errors.offset * 1e3,
+                errors.noise * 1e3,
             ]
         )
 
@@ -81,12 +86,15 @@ def main() -> None:
 
     print(
         f"{'recording':16s} {'RMSE':>8s} {'RMSE of 0':>10s}"
-        f" {'ampl. err':>10s} {'lag':>7s}"
+        f" {'ampl. err':>10s} {'lag':>7s} {'lag':>7s} {'offset':>9s} {'noise':>8s}"
     )
-    for name, rmse_um, zero_rmse_um, amplitude_error_um, phase_lag_deg in results:
+    for row in results:
+        name, rmse_um, zero_rmse_um, amplitude_error_um = row[:4]
+        lag_deg, lag_ms, offset_um, noise_um = row[4:]
         print(
             f"{name:16s} {rmse_um:6.1f}µm {zero_rmse_um:8.1f}µm"
-            f" {amplitude_error_um:+8.1f}µm {phase_lag_deg:+6.1f}°"
+            f" {amplitude_error_um:+8.1f}µm {lag_deg:+6.1f}° {lag_ms:+5.1f}ms"
+            f" {offset_um:+7.1f}µm {noise_um:6.1f}µm"
         )
 
 

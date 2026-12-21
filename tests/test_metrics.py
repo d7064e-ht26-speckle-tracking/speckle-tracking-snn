@@ -9,7 +9,7 @@ import numpy.typing as npt
 import pytest
 
 from speckle_tracking.labels import SineLabel
-from speckle_tracking.metrics import amplitude_and_phase_error, fit_sine, rmse
+from speckle_tracking.metrics import fit_sine, rmse, sine_fit_errors
 
 STEP_US = 1_000  # µs per time step
 WINDOWS = 10
@@ -20,6 +20,8 @@ LABEL = SineLabel(f=20.5, A=0.112, phi=4.37)  # Hz, mm, rad
 SCALE = 0.8  # the made-up output's amplitude relative to the label's
 LAG_DEG = 20.0  # degrees the made-up output lags behind the label
 OFFSET_MM = 0.010  # mm the made-up output is shifted up by
+NOISE_MM = 0.020  # mm, the standard deviation of the made-up output's noise
+SEED = 0
 
 
 def _evaluated_times_us() -> npt.NDArray[np.int64]:
@@ -38,39 +40,54 @@ def test_rmse_of_a_constant_offset_is_the_offset() -> None:
 
 
 def test_fit_sine_recovers_the_label() -> None:
-    """Fitting the label gives back its amplitude, and its phase within 2 pi."""
+    """Fitting the label gives back its amplitude, its phase within 2 pi, and 0s."""
     t = _evaluated_times_us()
 
-    A_fit, phi_fit = fit_sine(t, LABEL.displacement(t), LABEL.f)
+    fit = fit_sine(t, LABEL.displacement(t), LABEL.f)
 
-    assert np.isclose(A_fit, LABEL.A)
-    assert np.isclose(np.cos(phi_fit - LABEL.phi), 1)
+    assert np.isclose(fit.A_fit, LABEL.A)
+    assert np.isclose(np.cos(fit.phi_fit - LABEL.phi), 1)
+    assert np.isclose(fit.c, 0, atol=1e-9)
+    assert np.isclose(fit.noise, 0, atol=1e-9)
 
 
-def test_the_label_itself_has_no_amplitude_or_phase_error() -> None:
-    """An output equal to the label gives an amplitude error and a lag of 0."""
+def test_the_label_itself_has_no_errors() -> None:
+    """An output equal to the label gives 0 for every error."""
     t = _evaluated_times_us()
 
-    amplitude_error, lag_deg = amplitude_and_phase_error(
-        t, LABEL.displacement(t), LABEL
-    )
+    errors = sine_fit_errors(t, LABEL.displacement(t), LABEL)
 
-    assert np.isclose(amplitude_error, 0, atol=1e-9)
-    assert np.isclose(lag_deg, 0, atol=1e-6)
+    assert np.isclose(errors.amplitude_error, 0, atol=1e-9)
+    assert np.isclose(errors.lag_deg, 0, atol=1e-6)
+    assert np.isclose(errors.lag_ms, 0, atol=1e-6)
+    assert np.isclose(errors.offset, 0, atol=1e-9)
+    assert np.isclose(errors.noise, 0, atol=1e-9)
 
 
-def test_amplitude_and_phase_error_of_a_known_output() -> None:
-    """A smaller, lagging and offset output gives back its amplitude error and lag."""
+def test_sine_fit_errors_of_a_known_output() -> None:
+    """A smaller, lagging, offset and noisy output gives back each of its errors."""
     t = _evaluated_times_us()
     lagging_label = SineLabel(
         f=LABEL.f, A=SCALE * LABEL.A, phi=LABEL.phi - np.radians(LAG_DEG)
     )
-    made_up_output = lagging_label.displacement(t) + OFFSET_MM
+    noise = np.random.default_rng(SEED).normal(0, NOISE_MM, len(t))
+    made_up_output = lagging_label.displacement(t) + OFFSET_MM + noise
+    lag_ms = LAG_DEG / 360 / LABEL.f * 1e3
+    # Four standard errors of the fitted sine and cosine coefficients, in mm.
+    coefficient_tolerance = 4 * NOISE_MM * np.sqrt(2 / len(t))
+    lag_tolerance_deg = np.degrees(coefficient_tolerance / (SCALE * LABEL.A))
 
-    amplitude_error, lag_deg = amplitude_and_phase_error(t, made_up_output, LABEL)
+    errors = sine_fit_errors(t, made_up_output, LABEL)
 
-    assert np.isclose(amplitude_error, (SCALE - 1) * LABEL.A)
-    assert np.isclose(lag_deg, LAG_DEG)
+    assert np.isclose(
+        errors.amplitude_error, (SCALE - 1) * LABEL.A, atol=coefficient_tolerance
+    )
+    assert np.isclose(errors.lag_deg, LAG_DEG, atol=lag_tolerance_deg)
+    assert np.isclose(
+        errors.lag_ms, lag_ms, atol=lag_tolerance_deg / 360 / LABEL.f * 1e3
+    )
+    assert np.isclose(errors.offset, OFFSET_MM, atol=coefficient_tolerance)
+    assert np.isclose(errors.noise, NOISE_MM, rtol=0.05)
 
 
 def test_a_still_plate_label_is_refused() -> None:
@@ -79,4 +96,4 @@ def test_a_still_plate_label_is_refused() -> None:
     still_label = SineLabel(f=0.0, A=0.0, phi=0.0)
 
     with pytest.raises(ValueError, match="still plate"):
-        amplitude_and_phase_error(t, LABEL.displacement(t), still_label)
+        sine_fit_errors(t, LABEL.displacement(t), still_label)

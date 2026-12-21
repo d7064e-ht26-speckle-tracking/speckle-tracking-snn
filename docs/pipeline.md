@@ -66,7 +66,7 @@ flowchart TD
     row -- "after the last epoch" --> save[("model.pt,<br>validation_windows.png")]
 
     save --> predict["scripts/evaluate.py<br>ConvSNN on every window of the set"]
-    predict --> perrec["per recording, after the warm-up:<br>metrics.rmse, metrics.amplitude_and_phase_error"]
+    predict --> perrec["per recording, after the warm-up:<br>metrics.rmse, metrics.sine_fit_errors"]
     perrec --> csv[("evaluation_&lt;set&gt;.csv")]
 ```
 
