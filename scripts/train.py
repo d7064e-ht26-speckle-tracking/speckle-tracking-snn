@@ -83,7 +83,10 @@ def main() -> None:
                 model, validation.frames, config.batch_size
             )
             validation_mse = displacement_loss(
-                validation_predicted, validation.displacement, config.warmup_steps
+                validation_predicted,
+                validation.displacement,
+                config.warmup_steps,
+                validation.is_real_step,
             )
             training_rmse = _rmse_um(training_mse)
             validation_rmse = _rmse_um(validation_mse.item())

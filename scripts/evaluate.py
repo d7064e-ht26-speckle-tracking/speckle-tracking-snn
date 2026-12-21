@@ -4,7 +4,8 @@ Usage, from the repo root:
 uv run scripts/evaluate.py runs/run_first_pipeline [--set training|validation|test]
 
 The model is evaluated as it was trained: on windows that each start from rest,
-scored after the warm-up. For each recording, the script prints and saves to
+scored after the warm-up, where a window is a whole recording if the run file says
+so. For each recording, the script prints and saves to
 evaluation_<set>.csv in the run's folder: the RMSE, the RMSE of always
 predicting 0, the amplitude error (all in µm), the phase lag in degrees and in ms,
 positive when the output lags behind the label, the offset, positive when the
@@ -22,7 +23,7 @@ from speckle_tracking.dataset import load_set
 from speckle_tracking.metrics import rmse, sine_fit_errors
 from speckle_tracking.models import build_model
 from speckle_tracking.run_config import read_run_config
-from speckle_tracking.training import predict
+from speckle_tracking.training import predict, scored_steps
 
 COLUMNS = [
     "recording",
@@ -55,14 +56,15 @@ def main() -> None:
     predicted = predict(model, dataset.frames, config.batch_size).numpy()
     target = dataset.displacement.numpy()
     window_recordings = np.array(dataset.window_recordings)
-    after_warmup = np.s_[:, config.warmup_steps :]
+    scored = scored_steps(dataset.is_real_step, config.warmup_steps).numpy()
 
     results = []
     for name, label in dataset.labels.items():
         in_recording = window_recordings == name
-        recording_predicted = predicted[in_recording][after_warmup].ravel()
-        recording_target = target[in_recording][after_warmup].ravel()
-        times = dataset.step_end_us[in_recording][after_warmup].ravel()
+        recording_scored = scored[in_recording]
+        recording_predicted = predicted[in_recording][recording_scored]
+        recording_target = target[in_recording][recording_scored]
+        times = dataset.step_end_us[in_recording][recording_scored]
 
         errors = sine_fit_errors(times, recording_predicted, label)
         results.append(

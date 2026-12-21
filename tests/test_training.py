@@ -9,7 +9,12 @@ import math
 import torch
 
 from speckle_tracking.models import ConvSNN
-from speckle_tracking.training import displacement_loss, predict, train_epoch
+from speckle_tracking.training import (
+    displacement_loss,
+    predict,
+    scored_steps,
+    train_epoch,
+)
 
 SEED = 0
 FRAME_SHAPE = (2, 12, 16)  # channels, rows, columns
@@ -79,6 +84,33 @@ def test_displacement_loss_ignores_the_warmup() -> None:
 
     loss = displacement_loss(predicted, target, WARMUP_STEPS)
     changed_loss = displacement_loss(changed_in_warmup, target, WARMUP_STEPS)
+
+    assert torch.equal(changed_loss, loss)
+
+
+def test_scored_steps_are_the_real_steps_after_the_warmup() -> None:
+    """A window padded after step 8 of 10, with a warm-up of 2, scores steps 2-7."""
+    is_real_step = torch.tensor([[True] * 8 + [False] * 2, [True] * 10])
+
+    scored = scored_steps(is_real_step, 2)
+
+    assert scored[0].tolist() == [False] * 2 + [True] * 6 + [False] * 2
+    assert scored[1].tolist() == [False] * 2 + [True] * 8
+
+
+def test_displacement_loss_ignores_the_padding() -> None:
+    """Changing the output at padded steps leaves the loss unchanged."""
+    _, target = _windows()
+    predicted = torch.zeros_like(target)
+    is_real_step = torch.ones_like(target, dtype=torch.bool)
+    is_real_step[0, -4:] = False
+    changed_in_padding = predicted.clone()
+    changed_in_padding[0, -4:] += 1.0
+
+    loss = displacement_loss(predicted, target, WARMUP_STEPS, is_real_step)
+    changed_loss = displacement_loss(
+        changed_in_padding, target, WARMUP_STEPS, is_real_step
+    )
 
     assert torch.equal(changed_loss, loss)
 

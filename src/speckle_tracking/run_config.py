@@ -34,7 +34,8 @@ class RunConfig:
         classes and are read by models.build_model.
     warmup_steps — the time steps at the start of each window left out of the loss.
     epochs — the number of passes over the training windows.
-    batch_size — the number of windows per optimizer step.
+    batch_size — the number of windows per optimizer step; 1 when each window is
+        a whole recording, since the recordings differ in length.
     learning_rate — the learning rate of the Adam optimizer.
     seed — the seed of PyTorch's random numbers, which set the starting weights
         and the order of the windows.
@@ -53,12 +54,28 @@ class RunConfig:
     seed: int
 
 
+def _window_steps(value: int | str) -> int | None:
+    """Return a run file's window length: a number of steps, or None for "whole"."""
+    if value == "whole":
+        return None
+    if isinstance(value, str):
+        raise ValueError(f'window_steps must be a number or "whole", not {value!r}')
+    return value
+
+
 def read_run_config(path: Path) -> RunConfig:
-    """Read a run file; its paths are relative to the repo root."""
+    """Read a run file; its paths are relative to the repo root.
+
+    Raises ValueError if window_steps is neither a number nor "whole", or if it is
+    "whole" and batch_size isn't 1.
+    """
     with path.open("rb") as file:
         settings = tomllib.load(file)
     encoding = settings["encoding"]
     training = settings["training"]
+    window_steps = _window_steps(encoding["window_steps"])
+    if window_steps is None and training["batch_size"] != 1:
+        raise ValueError("Whole recordings differ in length, so batch_size must be 1")
 
     return RunConfig(
         name=path.stem,
@@ -69,7 +86,7 @@ def read_run_config(path: Path) -> RunConfig:
             reference_crop=Crop(**encoding["crop"]),
             step_us=encoding["step_us"],
             block_px=encoding["block_px"],
-            window_steps=encoding["window_steps"],
+            window_steps=window_steps,
         ),
         model=settings["model"],
         warmup_steps=training["warmup_steps"],

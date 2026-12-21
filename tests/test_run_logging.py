@@ -82,6 +82,7 @@ def dataset() -> WindowDataset:
     made_up.step_end_us = np.concatenate([step_end_us] * len(labels))
     made_up.displacement = torch.from_numpy(displacement.astype(np.float32))
     made_up.frames = torch.zeros(len(displacement), STEPS, *FRAME_SHAPE)
+    made_up.is_real_step = torch.ones(len(displacement), STEPS, dtype=torch.bool)
     return made_up
 
 
@@ -109,6 +110,17 @@ def test_relative_rmse_is_1_for_predicting_0_and_0_for_the_label(
     relative_rmse = relative_rmse_per_recording(predicted, dataset, WARMUP_STEPS)
 
     assert relative_rmse == {"A_100_F_50": 0.0, "A_400.5_F_50": 1.0}
+
+
+def test_relative_rmse_ignores_padding(dataset: WindowDataset) -> None:
+    """An error at steps marked as padding doesn't count."""
+    predicted = dataset.displacement.clone()
+    dataset.is_real_step[:, -3:] = False
+    predicted[:, -3:] = 1.0
+
+    relative_rmse = relative_rmse_per_recording(predicted, dataset, WARMUP_STEPS)
+
+    assert relative_rmse == {"A_100_F_50": 0.0, "A_400.5_F_50": 0.0}
 
 
 def test_sine_fit_errors_are_0_for_the_label_and_skip_a_still_plate(

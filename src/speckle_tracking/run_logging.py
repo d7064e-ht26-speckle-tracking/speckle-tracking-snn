@@ -35,12 +35,15 @@ from torch import nn
 from speckle_tracking.dataset import WindowDataset
 from speckle_tracking.metrics import SineFitErrors, rmse, sine_fit_errors
 from speckle_tracking.run_config import RunConfig
+from speckle_tracking.training import scored_steps
 
 WANDB_PROJECT = "speckle-tracking-snn"
 
 _OUTPUT_COLOR = "#257de0"
 _LABEL_COLOR = "#e8a33d"
 _WARMUP_COLOR = "#e6e6e6"
+# A whole recording has too many cycles to read in one plot, so only its start is drawn.
+_SHOWN_MS = 500  # ms
 
 
 def run_settings(
@@ -55,19 +58,18 @@ def run_settings(
 
 
 def _rmse_um(
-    predicted: torch.Tensor, target: torch.Tensor, warmup_steps: int
+    predicted: torch.Tensor, target: torch.Tensor, scored: torch.Tensor
 ) -> float:
-    """Return the RMSE in µm over the steps after each window's warm-up.
+    """Return the RMSE in µm over the scored time steps.
 
     Parameters
     ----------
     predicted — the displacement in mm, with shape (windows, time steps).
     target — the label's displacement in mm, of the same shape.
-    warmup_steps — the time steps at the start of each window left out.
+    scored — True at each time step that counts, of the same shape, from
+        training.scored_steps.
     """
-    predicted_after_warmup = predicted[:, warmup_steps:].numpy()
-    target_after_warmup = target[:, warmup_steps:].numpy()
-    return rmse(predicted_after_warmup, target_after_warmup) * 1e3
+    return rmse(predicted[scored].numpy(), target[scored].numpy()) * 1e3
 
 
 def relative_rmse_per_recording(
@@ -83,13 +85,15 @@ def relative_rmse_per_recording(
     warmup_steps — the time steps at the start of each window left out.
     """
     window_recordings = np.array(dataset.window_recordings)
+    scored = scored_steps(dataset.is_real_step, warmup_steps)
 
     relative_rmse = {}
     for name in dataset.labels:
         in_recording = torch.from_numpy(window_recordings == name)
         target = dataset.displacement[in_recording]
-        recording_rmse_um = _rmse_um(predicted[in_recording], target, warmup_steps)
-        zero_rmse_um = _rmse_um(torch.zeros_like(target), target, warmup_steps)
+        recording_scored = scored[in_recording]
+        recording_rmse_um = _rmse_um(predicted[in_recording], target, recording_scored)
+        zero_rmse_um = _rmse_um(torch.zeros_like(target), target, recording_scored)
         relative_rmse[name] = recording_rmse_um / zero_rmse_um
 
     return relative_rmse
@@ -110,15 +114,16 @@ def sine_fit_errors_per_recording(
     warmup_steps — the time steps at the start of each window left out.
     """
     window_recordings = np.array(dataset.window_recordings)
-    after_warmup = np.s_[:, warmup_steps:]
+    scored = scored_steps(dataset.is_real_step, warmup_steps).numpy()
 
     errors = {}
     for name, label in dataset.labels.items():
         if label.A == 0:
             continue
         in_recording = window_recordings == name
-        t = dataset.step_end_us[in_recording][after_warmup].ravel()
-        recording_predicted = predicted.numpy()[in_recording][after_warmup].ravel()
+        recording_scored = scored[in_recording]
+        t = dataset.step_end_us[in_recording][recording_scored]
+        recording_predicted = predicted.numpy()[in_recording][recording_scored]
         errors[name] = sine_fit_errors(t, recording_predicted, label)
 
     return errors
@@ -150,7 +155,9 @@ def _decay_rates(model: nn.Module) -> dict[str, float]:
 def draw_validation_windows(
     predicted: torch.Tensor, dataset: WindowDataset, warmup_steps: int
 ) -> Figure:
-    """Draw the model's output and the label for each recording's first window.
+    """Draw the model's output and the label at the start of each recording.
+
+    Each recording's first window is drawn, up to its first _SHOWN_MS.
 
     Parameters
     ----------
@@ -166,9 +173,11 @@ def draw_validation_windows(
 
     for axes, name in zip(all_axes, names, strict=True):
         window = dataset.window_recordings.index(name)
-        time_ms = dataset.step_end_us[window] / 1e3  # ms
-        label_um = dataset.displacement[window].numpy() * 1e3  # µm
-        output_um = predicted[window].numpy() * 1e3  # µm
+        all_time_ms = dataset.step_end_us[window] / 1e3  # ms
+        shown = dataset.is_real_step[window].numpy() & (all_time_ms <= _SHOWN_MS)
+        time_ms = all_time_ms[shown]
+        label_um = dataset.displacement[window].numpy()[shown] * 1e3  # µm
+        output_um = predicted[window].numpy()[shown] * 1e3  # µm
 
         warmup_end_ms = time_ms[warmup_steps]
         axes.axvspan(0, warmup_end_ms, color=_WARMUP_COLOR, label="warm-up")
@@ -224,12 +233,12 @@ class RunLog:
         self._training_zero_rmse_um = _rmse_um(
             torch.zeros_like(training.displacement),
             training.displacement,
-            config.warmup_steps,
+            scored_steps(training.is_real_step, config.warmup_steps),
         )
         self._validation_zero_rmse_um = _rmse_um(
             torch.zeros_like(validation.displacement),
             validation.displacement,
-            config.warmup_steps,
+            scored_steps(validation.is_real_step, config.warmup_steps),
         )
         self._best_validation_rmse_um = float("inf")
 

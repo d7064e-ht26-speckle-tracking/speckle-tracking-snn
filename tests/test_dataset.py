@@ -14,7 +14,7 @@ make_sine_label gives it the opposite sign of plate 1, the reference.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +42,7 @@ OTHER_NAME = "plate_2"
 SHIFT = (0, 10)  # rows, columns by which plate 2's camera is moved
 FRAME_SMOOTHING_PX = 4  # pixels, so the mean frame has features a few pixels wide
 NOTED_PEAK_TO_PEAK_MV = 200.0  # mV, so A = 0.1 mm
+SHORTER_US = 3_000_000  # µs, the length plate 2 is cut to for whole recordings
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,39 @@ def test_dataset_items_are_one_windows_frames_and_displacement(
     assert np.array_equal(displacement.numpy(), dataset.displacement[3].numpy())
     assert dataset.frame_shape == (2, 4, 8)
     assert len(dataset) == len(dataset.window_recordings)
+
+
+def test_whole_recordings_are_padded_to_the_longest_with_a_mask(
+    plates: dict[str, Recording], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plate 2, cut to 3 s, is padded to plate 1's length; its item is 3 s long."""
+    other = plates[OTHER_NAME]
+    is_kept = other.t < SHORTER_US
+    plates[OTHER_NAME] = replace(
+        other,
+        t=other.t[is_kept],
+        x=other.x[is_kept],
+        y=other.y[is_kept],
+        polarity=other.polarity[is_kept],
+    )
+    monkeypatch.setattr(
+        dataset_module, "read_recording", lambda path: plates[path.stem]
+    )
+    whole_settings = replace(SETTINGS, window_steps=None)
+
+    whole = WindowDataset(Path("made_up"), list(plates), REFERENCE_NAME, whole_settings)
+
+    steps = {name: int(plates[name].t[-1] // SETTINGS.step_us) for name in plates}
+    assert whole.window_recordings == [REFERENCE_NAME, OTHER_NAME]
+    assert whole.frames.shape[1] == steps[REFERENCE_NAME]
+    assert whole.is_real_step.sum(dim=1).tolist() == [
+        steps[REFERENCE_NAME],
+        steps[OTHER_NAME],
+    ]
+    # The padding after plate 2's end holds no events.
+    assert whole.frames[1, steps[OTHER_NAME] :].sum() == 0
+    frames, displacement = whole[1]
+    assert len(frames) == len(displacement) == steps[OTHER_NAME]
 
 
 def test_load_set_builds_the_named_set(split_file: Path, made_up_reading: None) -> None:

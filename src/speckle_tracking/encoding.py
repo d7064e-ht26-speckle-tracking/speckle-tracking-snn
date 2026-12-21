@@ -49,13 +49,14 @@ class EncodingSettings:
     reference_crop — the crop in the reference recording's own coordinates.
     step_us — the length of one time step in microseconds.
     block_px — the side of the square blocks of pixels that are summed.
-    window_steps — the number of time steps in one window.
+    window_steps — the number of time steps in one window, or None for one window
+        per whole recording.
     """
 
     reference_crop: Crop
     step_us: int
     block_px: int
-    window_steps: int
+    window_steps: int | None
 
 
 def place_crop(
@@ -140,7 +141,7 @@ def encode_recording(
 
 
 def cut_windows[T: np.generic](
-    values: npt.NDArray[T], window_steps: int
+    values: npt.NDArray[T], window_steps: int | None
 ) -> npt.NDArray[T]:
     """Return consecutive, non-overlapping windows of values given per time step.
 
@@ -150,12 +151,16 @@ def cut_windows[T: np.generic](
     ----------
     values — one value or array per time step along the first axis, such as the
         frames, the step end times or the displacement.
-    window_steps — the number of time steps in one window.
+    window_steps — the number of time steps in one window, or None for one window
+        of every step.
 
     Returns
     -------
     The windows, with shape (windows, window_steps, *values.shape[1:]).
     """
+    if window_steps is None:
+        return values[np.newaxis]
+
     windows = len(values) // window_steps
     kept_steps = windows * window_steps
     return values[:kept_steps].reshape(windows, window_steps, *values.shape[1:])

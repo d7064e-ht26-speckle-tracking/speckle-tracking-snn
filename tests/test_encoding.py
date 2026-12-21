@@ -134,6 +134,15 @@ def test_encode_recording_refuses_a_block_size_that_does_not_divide_the_crop(
         encode_recording(recording, CROP, STEP_US, block_px=4)
 
 
+def test_cut_windows_without_a_length_gives_one_window_of_every_step() -> None:
+    """A window length of None keeps all 23 steps, as one window."""
+    values_per_pixel = np.arange(23 * 2).reshape(23, 2)
+
+    windows = cut_windows(values_per_pixel, None)
+
+    assert np.array_equal(windows, values_per_pixel[np.newaxis])
+
+
 def test_cut_windows_cuts_consecutive_windows_and_drops_the_rest() -> None:
     """23 steps in windows of 5 give 4 windows; the last 3 steps are dropped."""
     values = np.arange(23)

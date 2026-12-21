@@ -1,7 +1,9 @@
 """PyTorch dataset of encoded windows from a set of recordings.
 
 Each recording is read, labeled, encoded and cut into windows once, when the
-dataset is built, and all windows are kept in memory.
+dataset is built, and all windows are kept in memory. When each window is a whole
+recording, the windows differ in length, so they are padded at the end with empty
+steps to the longest, and a mask marks the real steps.
 
 Public API
 ----------
@@ -60,17 +62,34 @@ def _encode_windows(
     )
 
 
+def _pad_steps[T: np.generic](windows: npt.NDArray[T], steps: int) -> npt.NDArray[T]:
+    """Return windows padded with zeros after their last step, to a number of steps.
+
+    Parameters
+    ----------
+    windows — values per window and time step, with shape (windows, time steps,
+        ...).
+    steps — the number of time steps after padding.
+    """
+    padding = [(0, 0)] * windows.ndim
+    padding[1] = (0, steps - windows.shape[1])
+    return np.pad(windows, padding)
+
+
 class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
     """The windows of event-count frames and displacement labels of some recordings.
 
     Each item is a pair of tensors: the frames of one window, with shape
     (time steps, 2, rows, columns), where channel 0 counts OFF events and
     channel 1 ON events; and the displacement in mm at the end of each time step.
+    An item holds only the window's real steps, without padding.
 
     Attributes
     ----------
     frames — the frames of every window, stacked along the first axis.
     displacement — the displacement of every window, stacked along the first axis.
+    is_real_step — True at each real time step of every window and False at its
+        padding, with shape (windows, time steps).
     window_recordings — the name of the recording that each window comes from.
     step_end_us — the end time of each time step of every window, in microseconds
         since the first event of the window's recording, with shape (windows,
@@ -119,10 +138,21 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
             displacement_windows.append(displacement)
             self.window_recordings += [name] * len(frames)
 
-        self.frames = torch.from_numpy(np.concatenate(frame_windows))
-        self.step_end_us = np.concatenate(step_end_windows)
-        all_displacement = np.concatenate(displacement_windows).astype(np.float32)
-        self.displacement = torch.from_numpy(all_displacement)
+        steps = max(windows.shape[1] for windows in frame_windows)
+        real_steps = np.concatenate(
+            [[windows.shape[1]] * len(windows) for windows in frame_windows]
+        )
+        self.is_real_step = torch.from_numpy(np.arange(steps) < real_steps[:, None])
+        self.frames = torch.from_numpy(
+            np.concatenate([_pad_steps(windows, steps) for windows in frame_windows])
+        )
+        self.step_end_us = np.concatenate(
+            [_pad_steps(windows, steps) for windows in step_end_windows]
+        )
+        all_displacement = np.concatenate(
+            [_pad_steps(windows, steps) for windows in displacement_windows]
+        )
+        self.displacement = torch.from_numpy(all_displacement.astype(np.float32))
 
     @property
     def frame_shape(self) -> tuple[int, int, int]:
@@ -135,8 +165,12 @@ class WindowDataset(Dataset[tuple[torch.Tensor, torch.Tensor]]):
         return len(self.frames)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
-        """Return the frames and the displacement of one window."""
-        return self.frames[index], self.displacement[index]
+        """Return the frames and the displacement of one window's real steps."""
+        real_steps = int(self.is_real_step[index].sum())
+        return (
+            self.frames[index, :real_steps],
+            self.displacement[index, :real_steps],
+        )
 
 
 def load_set(
