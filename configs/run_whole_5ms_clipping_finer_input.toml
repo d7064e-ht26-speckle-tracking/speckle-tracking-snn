@@ -1,0 +1,34 @@
+# The same as run_whole_5ms_clipping.toml except for blocks of 2 by 2 pixels instead
+# of 4 by 4. Blocks of 8 by 8 did worse than 4 by 4, so this tests whether still finer
+# detail of the speckle pattern helps.
+# Read by src/speckle_tracking/run_config.py; paths are relative to the repo root.
+
+data_folder = "data/2026-12-04_dark"
+split_file = "configs/split_2026-12-04_dark.toml"
+# Sets the sign of every label and the position of the crop.
+reference = "A_1678_F_4.027"
+
+[encoding]
+# In the reference recording's pixel coordinates. The size is the same as for the
+# recordings from 2026-12-01, so one model can run on the recordings from both days.
+crop = { top = 76, left = 50, height = 128, width = 288 }
+step_us = 5000
+block_px = 2
+window_steps = "whole"
+
+[model]
+# A class in src/speckle_tracking/models.py; the other lines are its arguments.
+name = "ConvSNN"
+beta = 0.9
+output_beta = 0.9
+conv_channels = [16, 32]
+recurrent = false
+
+[training]
+# 50 ms at 5 ms per step, left out of the loss at the start of each recording.
+warmup_steps = 10
+epochs = 100
+batch_size = 1
+learning_rate = 1e-3
+seed = 0
+max_gradient_norm = 10.0
