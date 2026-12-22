@@ -135,3 +135,8 @@ The SNN fails in two cases:
 - **Motion smaller than its noise.** Its output has a noise of at least
   about 40 µm, so on recordings with a smaller amplitude, such as
   `A_52.60_F_4.027` (26 µm), it does worse than always answering 0.
+
+It also underestimates the largest vibrations. On the training recordings
+`A_1311_F_4.027` and `A_1678_F_4.027` (656 and 839 µm), its error is smaller
+than that of always answering 0, but its amplitude comes out 32–43% too
+small.
