@@ -41,6 +41,7 @@ class ConvSNN(nn.Module):
         output_beta: float,
         conv_channels: Sequence[int],
         recurrent: bool,
+        recurrent_weight_scale: float = 1.0,
     ) -> None:
         """Build the layers.
 
@@ -56,6 +57,9 @@ class ConvSNN(nn.Module):
             convolution layers.
         recurrent — whether the second LIF layer receives its own spikes from the
             step before.
+        recurrent_weight_scale — the factor that the recurrent convolution's
+            starting weights and bias are multiplied by; 1 keeps PyTorch's
+            default. Not used if the model isn't recurrent.
         """
         super().__init__()
         self._channels1, self._channels2 = conv_channels
@@ -76,6 +80,13 @@ class ConvSNN(nn.Module):
                 conv2d_channels=self._channels2,
                 kernel_size=3,
             )
+            recurrent_convolution = self.lif2.recurrent
+            assert isinstance(recurrent_convolution, nn.Module)
+            # The gradient passes once through this convolution per step back in time,
+            # so default weights let it explode over a whole recording.
+            with torch.no_grad():
+                for parameter in recurrent_convolution.parameters():
+                    parameter.mul_(recurrent_weight_scale)
         else:
             self.lif2 = snn.Leaky(beta=beta, learn_beta=True)
         self.readout = nn.Linear(self._channels2 * pooled_rows * pooled_columns, 1)
