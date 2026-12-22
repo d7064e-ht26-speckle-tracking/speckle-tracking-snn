@@ -61,3 +61,20 @@ def test_another_word_is_refused(tmp_path: Path) -> None:
     """A misspelled "whole" isn't taken as a window length."""
     with pytest.raises(ValueError, match="window_steps"):
         read_run_config(_run_file(tmp_path, '"hole"', batch_size=1))
+
+
+def test_no_gradient_limit_by_default(tmp_path: Path) -> None:
+    """A run file without max_gradient_norm sets no limit, 0."""
+    config = read_run_config(_run_file(tmp_path, "200", batch_size=8))
+
+    assert config.max_gradient_norm == 0.0
+
+
+def test_the_gradient_limit_is_read(tmp_path: Path) -> None:
+    """max_gradient_norm = 2.5 in [training] gives a limit of 2.5."""
+    path = _run_file(tmp_path, "200", batch_size=8)
+    path.write_text(path.read_text() + "max_gradient_norm = 2.5\n")
+
+    config = read_run_config(path)
+
+    assert config.max_gradient_norm == 2.5

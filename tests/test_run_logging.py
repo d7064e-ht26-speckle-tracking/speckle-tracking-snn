@@ -155,7 +155,9 @@ def test_run_log_keeps_the_best_epoch_and_saves_the_picture(
         assert wandb.run is not None
         summary = wandb.run.summary
         for epoch, validation_rmse_um in [(1, 90.0), (2, 70.0), (3, 80.0)]:
-            run_log.add_epoch(epoch, 100.0, validation_rmse_um, predicted, model)
+            run_log.add_epoch(
+                epoch, 100.0, validation_rmse_um, predicted, model, [1.0]
+            )
         run_log.add_validation_picture(predicted)
 
         assert summary["best/epoch"] == 2
@@ -179,7 +181,7 @@ def test_run_log_without_wandb_only_saves_the_picture(
     predicted = torch.zeros_like(dataset.displacement)
 
     with RunLog(CONFIG, dataset, dataset, model, tmp_path, use_wandb=False) as run_log:
-        run_log.add_epoch(1, 100.0, 90.0, predicted, model)
+        run_log.add_epoch(1, 100.0, 90.0, predicted, model, [1.0])
         run_log.add_validation_picture(predicted)
 
     assert [path.name for path in tmp_path.iterdir()] == ["validation_windows.png"]

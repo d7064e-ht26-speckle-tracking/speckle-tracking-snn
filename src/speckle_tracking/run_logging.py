@@ -6,9 +6,9 @@ picture of the validation windows is saved, in the run's folder.
 The wandb run's config holds every setting of the run file, so a setting added to
 RunConfig is logged without any change here. Scores are named train/, val/,
 val_recordings/, val_amplitude_error_um/, val_phase_lag_deg/, val_phase_lag_ms/,
-val_offset_um/, val_noise_um/ or decay_rate/, and wandb shows each prefix as its own
-section. Each RMSE is also given relative to the RMSE of always predicting 0, so a
-value below 1 means that the model has learned something.
+val_offset_um/, val_noise_um/, decay_rate/ or gradient/, and wandb shows each prefix
+as its own section. Each RMSE is also given relative to the RMSE of always predicting
+0, so a value below 1 means that the model has learned something.
 
 Public API
 ----------
@@ -280,6 +280,7 @@ class RunLog:
         validation_rmse_um: float,
         validation_predicted: torch.Tensor,
         model: nn.Module,
+        gradient_norms: list[float],
     ) -> None:
         """Log one epoch's scores and, if it is the best so far, the best epoch.
 
@@ -291,6 +292,8 @@ class RunLog:
         validation_predicted — the model's displacement in mm for every validation
             window, with shape (windows, time steps).
         model — the model after the epoch.
+        gradient_norms — the gradient norm at each update of the epoch, before any
+            clipping; the largest and the median are logged.
         """
         scores = {
             "train/rmse_um": training_rmse_um,
@@ -310,6 +313,9 @@ class RunLog:
         scores |= _sine_fit_scores(sine_errors)
         for name, decay_rate in _decay_rates(model).items():
             scores[f"decay_rate/{name}"] = decay_rate
+        # wandb counts its steps in epochs, so the norms per update are only summarized.
+        scores["gradient/max_norm"] = max(gradient_norms)
+        scores["gradient/median_norm"] = float(np.median(gradient_norms))
         self._run.log(scores, step=epoch, commit=True)
 
         if validation_rmse_um < self._best_validation_rmse_um:

@@ -6,6 +6,7 @@ a sine wave over the window's time steps, so the tests run without recordings.
 
 import math
 
+import pytest
 import torch
 
 from speckle_tracking.models import ConvSNN
@@ -136,10 +137,50 @@ def test_train_epoch_lowers_the_loss_on_one_window() -> None:
     optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
 
     pass_losses = [
-        train_epoch(model, one_window, optimizer, WARMUP_STEPS) for _ in range(PASSES)
+        train_epoch(model, one_window, optimizer, WARMUP_STEPS).mean_loss
+        for _ in range(PASSES)
     ]
 
     assert pass_losses[-1] < pass_losses[0]
+
+
+def test_train_epoch_gives_one_gradient_norm_per_update() -> None:
+    """Two batches give two gradient norms, each above 0."""
+    frames, target = _windows()
+    two_batches = [(frames[:2], target[:2]), (frames[2:], target[2:])]
+    model = _model()
+    optimizer = torch.optim.Adam(model.parameters(), lr=LEARNING_RATE)
+
+    result = train_epoch(model, two_batches, optimizer, WARMUP_STEPS)
+
+    assert len(result.gradient_norms) == 2
+    assert all(norm > 0 for norm in result.gradient_norms)
+
+
+def test_clipping_limits_the_update_to_the_maximum_norm() -> None:
+    """With plain gradient descent at a step size of 1, the update is the gradient.
+
+    A limit far below the gradient's norm then makes the weights move by exactly
+    the limit, while the norm returned is the one before clipping.
+    """
+    frames, target = _windows()
+    model = _model()
+    optimizer = torch.optim.SGD(model.parameters(), lr=1.0)
+    weights_before = _weights(model)
+    max_gradient_norm = 1e-4
+
+    result = train_epoch(
+        model, [(frames, target)], optimizer, WARMUP_STEPS, max_gradient_norm
+    )
+
+    changes = [
+        after.detach() - before
+        for before, after in zip(weights_before, model.parameters(), strict=True)
+    ]
+    all_changes = torch.cat([change.flatten() for change in changes])
+    change_norm = torch.linalg.vector_norm(all_changes)
+    assert result.gradient_norms[0] > max_gradient_norm
+    assert change_norm.item() == pytest.approx(max_gradient_norm, rel=1e-3)
 
 
 def test_predict_leaves_the_weights_unchanged() -> None:

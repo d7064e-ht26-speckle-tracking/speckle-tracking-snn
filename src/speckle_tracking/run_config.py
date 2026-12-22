@@ -39,6 +39,8 @@ class RunConfig:
     learning_rate — the learning rate of the Adam optimizer.
     seed — the seed of PyTorch's random numbers, which set the starting weights
         and the order of the windows.
+    max_gradient_norm — the largest gradient norm an update may use, a larger
+        gradient being scaled down to it; 0, the default, for no limit.
     """
 
     name: str
@@ -52,6 +54,7 @@ class RunConfig:
     batch_size: int
     learning_rate: float
     seed: int
+    max_gradient_norm: float = 0.0
 
 
 def _window_steps(value: int | str) -> int | None:
@@ -94,4 +97,5 @@ def read_run_config(path: Path) -> RunConfig:
         batch_size=training["batch_size"],
         learning_rate=training["learning_rate"],
         seed=training["seed"],
+        max_gradient_norm=training.get("max_gradient_norm", 0.0),
     )

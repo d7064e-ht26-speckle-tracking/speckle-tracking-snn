@@ -4,7 +4,8 @@ Usage, from the repo root:
 uv run scripts/train.py configs/run_first_pipeline.toml [--wandb]
 
 The outputs go to runs/<run name>/: copies of the run file and of its split file,
-the losses per epoch (losses.csv, RMSE in µm), the trained model's weights
+the losses per epoch (losses.csv, RMSE in µm), the gradient norm of each update
+before any clipping (gradient_norms.csv), the trained model's weights
 (model.pt), and a picture of the model's output on the validation recordings
 (validation_windows.png). A run whose folder already exists is refused, so that no
 earlier run is overwritten.
@@ -72,12 +73,19 @@ def main() -> None:
             config, training, validation, model, output_folder, use_wandb
         ) as run_log,
         (output_folder / "losses.csv").open("w", newline="") as losses_file,
+        (output_folder / "gradient_norms.csv").open("w", newline="") as norms_file,
     ):
         losses = csv.writer(losses_file)
         losses.writerow(["epoch", "training_rmse_um", "validation_rmse_um"])
+        norms = csv.writer(norms_file)
+        norms.writerow(["epoch", "update", "gradient_norm"])
         for epoch in range(1, config.epochs + 1):
-            training_mse = train_epoch(
-                model, training_batches, optimizer, config.warmup_steps
+            epoch_result = train_epoch(
+                model,
+                training_batches,
+                optimizer,
+                config.warmup_steps,
+                config.max_gradient_norm,
             )
             validation_predicted = predict(
                 model, validation.frames, config.batch_size
@@ -88,13 +96,21 @@ def main() -> None:
                 config.warmup_steps,
                 validation.is_real_step,
             )
-            training_rmse = _rmse_um(training_mse)
+            training_rmse = _rmse_um(epoch_result.mean_loss)
             validation_rmse = _rmse_um(validation_mse.item())
 
             losses.writerow([epoch, f"{training_rmse:.2f}", f"{validation_rmse:.2f}"])
             losses_file.flush()
+            for update, gradient_norm in enumerate(epoch_result.gradient_norms, 1):
+                norms.writerow([epoch, update, f"{gradient_norm:.4g}"])
+            norms_file.flush()
             run_log.add_epoch(
-                epoch, training_rmse, validation_rmse, validation_predicted, model
+                epoch,
+                training_rmse,
+                validation_rmse,
+                validation_predicted,
+                model,
+                epoch_result.gradient_norms,
             )
             print(
                 f"epoch {epoch:3d}: RMSE training {training_rmse:6.1f} µm,"
