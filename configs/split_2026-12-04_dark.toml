@@ -8,7 +8,6 @@
 
 # 1.03 Hz, 4.03 Hz, 15.29 Hz and 40.63 Hz
 training = [
-    "A_325.9_F_1.033",
     "A_624.0_F_1.031",
     "A_52.60_F_4.027",
     "A_435.5_F_4.027",
@@ -21,5 +20,11 @@ training = [
 ]
 
 # Both recordings at 10.38 Hz, a frequency that isn't in the training set, and a new
-# amplitude at 15.29 Hz. All three lie inside the training frequencies and amplitudes.
-validation = ["A_356.9_F_10.38", "A_662.1_F_10.38", "A_584.6_F_15.29"]
+# amplitude at 15.29 Hz, all inside the training frequencies and amplitudes. The smaller
+# of the two at 1.03 Hz shows whether slow vibrations are tracked.
+validation = [
+    "A_325.9_F_1.033",
+    "A_356.9_F_10.38",
+    "A_662.1_F_10.38",
+    "A_584.6_F_15.29",
+]
