@@ -21,8 +21,8 @@ which Git ignores, keeping each recording session in its own folder:
 - `data/2026-12-01_lights_on/`: six recordings taken with the room lights
   on, read by `configs/run_first_pipeline.toml`.
 - `data/2026-12-04_dark/`: 20 recordings at varied amplitudes and
-  frequencies, taken in the dark. `configs/run_dark_baseline.toml` reads 13
-  of them.
+  frequencies, taken in the dark. The run files read 13 of them, as listed
+  in `configs/split_2026-12-04_dark.toml`.
 
 A recording's file name holds its vibration, as read from the distance
 sensor's curve on the oscilloscope. The sensor gives 1 V per mm, so the
@@ -66,22 +66,23 @@ from *Setup* as the kernel.
 Run these commands from the repo root, with the recordings from 2026-12-04 in
 `data/2026-12-04_dark/`.
 
-Train a model with the settings in a run file, here
-`configs/run_dark_baseline.toml`:
+Train a model with the settings in a run file, here the best so far,
+`configs/run_whole_clipping_long_hidden_memory_cosine_40_epochs.toml`:
 
-    uv run scripts/train.py configs/run_dark_baseline.toml
+    uv run scripts/train.py configs/run_whole_clipping_long_hidden_memory_cosine_40_epochs.toml
 
-The 20 epochs take a few minutes on a CPU. The model, its error after each
-epoch and a picture of its output go to `runs/run_dark_baseline/`, a folder
-named after the run file. Git ignores `runs/`, so trained models stay on your
-own computer. With `--wandb` at the end of the command, the run also appears
+Its 40 epochs take about half an hour on a CPU. The model, its error after
+each epoch and a picture of its output go to
+`runs/run_whole_clipping_long_hidden_memory_cosine_40_epochs/`, a folder named after
+the run file. Git ignores `runs/`, so trained models stay on your own
+computer. With `--wandb` at the end of the command, the run also appears
 under the same name in the wandb project `speckle-tracking-snn`.
 
 Evaluate the trained model on the validation recordings, or on the training
 recordings with `--set training`. Neither session has test recordings set
 aside yet.
 
-    uv run scripts/evaluate.py runs/run_dark_baseline --set validation
+    uv run scripts/evaluate.py runs/run_whole_clipping_long_hidden_memory_cosine_40_epochs --set validation
 
 This prints each recording's error and saves it to the run's folder.
 
@@ -91,10 +92,11 @@ Run the tests of the code, which don't need the recordings:
 
 ### Try your own settings
 
-1. Copy `configs/run_dark_baseline.toml` to a new file in `configs/`, named
-   after what you test, such as `run_dark_larger_batches.toml`.
-2. Change a setting in the copy, such as `batch_size`. Changing one at a time
-   shows what each does.
+1. Copy `configs/run_whole_clipping_long_hidden_memory_cosine_40_epochs.toml`
+   to a new file in `configs/`, named after what you test, such as
+   `run_whole_lower_learning_rate.toml`.
+2. Change a setting in the copy, such as `learning_rate`. Changing one at a
+   time shows what each does.
 3. Train and evaluate it with the commands above, using the new name.
 
 Training refuses a run file whose folder in `runs/` already exists, so that
@@ -106,16 +108,30 @@ that the run file names, such as `configs/split_2026-12-04_dark.toml`.
 
 ## Results so far
 
-The SNN has been trained once on the recordings from 2026-12-04, with settings
-that haven't been tuned (`configs/run_dark_baseline.toml`). Its output follows
-the vibration, also at 10.38 Hz, a frequency it wasn't trained on, but it is
-noisy, lags behind, and is shifted by a constant offset.
+The best settings so far,
+`configs/run_whole_clipping_long_hidden_memory_cosine_40_epochs.toml`,
+train on whole recordings, cap the size of each update (gradient clipping),
+give the hidden neurons a longer memory, and lower the learning rate along a
+cosine over the 40 epochs. With them, the SNN's output follows the vibration
+cycle by cycle on the validation recordings at 10.38 and 15.29 Hz, also at
+10.38 Hz, a frequency it wasn't trained on. Its output lags the label by
+1–5 ms, and its amplitude comes out up to 22% too small.
 
-The error is the root mean square error (RMSE) of the displacement. On the
-validation recordings, it is still larger than that of a model that always
-answers 0:
+The error is the root mean square error (RMSE) of the displacement, after
+the last epoch, as the range over three training runs that differ only in
+their random seed:
 
-| Recordings | SNN | Always answering 0 |
+| Validation recording | SNN | Always answering 0 |
 |---|---|---|
-| Training | 205 µm | 259 µm |
-| Validation | 210 µm | 197 µm |
+| `A_325.9_F_1.033` | 131–144 µm | 115 µm |
+| `A_356.9_F_10.38` | 41–55 µm | 126 µm |
+| `A_662.1_F_10.38` | 62–104 µm | 234 µm |
+| `A_584.6_F_15.29` | 66–105 µm | 207 µm |
+
+The SNN fails in two cases:
+
+- **Slow vibrations.** At 1 Hz its error is larger than that of always
+  answering 0, and it fits the 1 Hz training recording poorly as well.
+- **Motion smaller than its noise.** Its output has a noise of at least
+  about 40 µm, so on recordings with a smaller amplitude, such as
+  `A_52.60_F_4.027` (26 µm), it does worse than always answering 0.
