@@ -78,3 +78,29 @@ def test_the_gradient_limit_is_read(tmp_path: Path) -> None:
     config = read_run_config(path)
 
     assert config.max_gradient_norm == 2.5
+
+
+def test_a_constant_learning_rate_by_default(tmp_path: Path) -> None:
+    """A run file without learning_rate_schedule keeps the learning rate constant."""
+    config = read_run_config(_run_file(tmp_path, "200", batch_size=8))
+
+    assert config.learning_rate_schedule == "constant"
+
+
+def test_the_cosine_schedule_is_read(tmp_path: Path) -> None:
+    """learning_rate_schedule = "cosine" in [training] gives the cosine schedule."""
+    path = _run_file(tmp_path, "200", batch_size=8)
+    path.write_text(path.read_text() + 'learning_rate_schedule = "cosine"\n')
+
+    config = read_run_config(path)
+
+    assert config.learning_rate_schedule == "cosine"
+
+
+def test_an_unknown_schedule_is_refused(tmp_path: Path) -> None:
+    """A misspelled schedule isn't taken as a constant learning rate."""
+    path = _run_file(tmp_path, "200", batch_size=8)
+    path.write_text(path.read_text() + 'learning_rate_schedule = "cosin"\n')
+
+    with pytest.raises(ValueError, match="learning_rate_schedule"):
+        read_run_config(path)

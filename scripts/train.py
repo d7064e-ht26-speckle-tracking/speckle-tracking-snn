@@ -60,6 +60,11 @@ def main() -> None:
 
     model = build_model(config.model, training.frame_shape)
     optimizer = torch.optim.Adam(model.parameters(), lr=config.learning_rate)
+    scheduler = None
+    if config.learning_rate_schedule == "cosine":
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=config.epochs
+        )
 
     # Made only now, so a run file that can't be used leaves no folder behind.
     output_folder = RUNS_FOLDER / config.name
@@ -112,6 +117,8 @@ def main() -> None:
                 model,
                 epoch_result.gradient_norms,
             )
+            if scheduler is not None:
+                scheduler.step()
             print(
                 f"epoch {epoch:3d}: RMSE training {training_rmse:6.1f} µm,"
                 f" validation {validation_rmse:6.1f} µm",

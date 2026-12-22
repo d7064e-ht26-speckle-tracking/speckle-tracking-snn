@@ -17,6 +17,8 @@ from typing import Any
 
 from speckle_tracking.encoding import Crop, EncodingSettings
 
+_LEARNING_RATE_SCHEDULES = ("constant", "cosine")
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -41,6 +43,9 @@ class RunConfig:
         and the order of the windows.
     max_gradient_norm — the largest gradient norm an update may use, a larger
         gradient being scaled down to it; 0, the default, for no limit.
+    learning_rate_schedule — how the learning rate changes over the epochs:
+        "constant", the default, or "cosine", which lowers it after each epoch
+        along half a cosine, from learning_rate at the start to 0 after the last.
     """
 
     name: str
@@ -55,6 +60,7 @@ class RunConfig:
     learning_rate: float
     seed: int
     max_gradient_norm: float = 0.0
+    learning_rate_schedule: str = "constant"
 
 
 def _window_steps(value: int | str) -> int | None:
@@ -69,8 +75,9 @@ def _window_steps(value: int | str) -> int | None:
 def read_run_config(path: Path) -> RunConfig:
     """Read a run file; its paths are relative to the repo root.
 
-    Raises ValueError if window_steps is neither a number nor "whole", or if it is
-    "whole" and batch_size isn't 1.
+    Raises ValueError if window_steps is neither a number nor "whole", if it is
+    "whole" and batch_size isn't 1, or if learning_rate_schedule is neither
+    "constant" nor "cosine".
     """
     with path.open("rb") as file:
         settings = tomllib.load(file)
@@ -79,6 +86,12 @@ def read_run_config(path: Path) -> RunConfig:
     window_steps = _window_steps(encoding["window_steps"])
     if window_steps is None and training["batch_size"] != 1:
         raise ValueError("Whole recordings differ in length, so batch_size must be 1")
+    schedule = training.get("learning_rate_schedule", "constant")
+    if schedule not in _LEARNING_RATE_SCHEDULES:
+        raise ValueError(
+            f"learning_rate_schedule must be one of {_LEARNING_RATE_SCHEDULES},"
+            f" not {schedule!r}"
+        )
 
     return RunConfig(
         name=path.stem,
@@ -98,4 +111,5 @@ def read_run_config(path: Path) -> RunConfig:
         learning_rate=training["learning_rate"],
         seed=training["seed"],
         max_gradient_norm=training.get("max_gradient_norm", 0.0),
+        learning_rate_schedule=schedule,
     )
