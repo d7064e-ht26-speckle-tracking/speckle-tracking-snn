@@ -107,3 +107,19 @@ def test_build_model_refuses_missing_and_unknown_settings() -> None:
         build_model(without_beta, FRAME_SHAPE)
     with pytest.raises(TypeError, match="betta"):
         build_model(SETTINGS | {"betta": 0.9}, FRAME_SHAPE)
+
+
+def test_recurrent_weight_scale_scales_the_starting_recurrent_weights() -> None:
+    """A scale of 0.1 gives recurrent weights and bias a tenth of the default ones."""
+    settings = {"beta": 0.9, "output_beta": 0.9, "conv_channels": (8, 16)}
+    torch.manual_seed(SEED)
+    default = ConvSNN(FRAME_SHAPE, recurrent=True, **settings)
+    torch.manual_seed(SEED)
+    scaled = ConvSNN(
+        FRAME_SHAPE, recurrent=True, recurrent_weight_scale=0.1, **settings
+    )
+
+    default_recurrent = default.lif2.recurrent
+    scaled_recurrent = scaled.lif2.recurrent
+    assert torch.allclose(scaled_recurrent.weight, 0.1 * default_recurrent.weight)
+    assert torch.allclose(scaled_recurrent.bias, 0.1 * default_recurrent.bias)
