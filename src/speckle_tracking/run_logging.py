@@ -44,6 +44,8 @@ _LABEL_COLOR = "#e8a33d"
 _WARMUP_COLOR = "#e6e6e6"
 # A whole recording has too many cycles to read in one plot, so only its start is drawn.
 _SHOWN_MS = 500  # ms
+# All plots share one y-axis, spanning this multiple of the largest amplitude each way.
+_AMPLITUDES_SHOWN = 1.5
 
 
 def run_settings(
@@ -157,7 +159,10 @@ def draw_validation_windows(
 ) -> Figure:
     """Draw the model's output and the label at the start of each recording.
 
-    Each recording's first window is drawn, up to its first _SHOWN_MS.
+    Each recording's first window is drawn, up to its first _SHOWN_MS. All plots
+    share one y-axis, so that amplitudes can be compared between recordings; it
+    spans _AMPLITUDES_SHOWN times the largest label amplitude each way, and output
+    beyond that is cut off.
 
     Parameters
     ----------
@@ -169,7 +174,9 @@ def draw_validation_windows(
     """
     names = list(dataset.labels)
     figure = Figure(figsize=(8, 2.4 * len(names) + 0.6), layout="constrained")
-    all_axes = figure.subplots(len(names), 1, sharex=True, squeeze=False)[:, 0]
+    all_axes = figure.subplots(
+        len(names), 1, sharex=True, sharey=True, squeeze=False
+    )[:, 0]
 
     for axes, name in zip(all_axes, names, strict=True):
         window = dataset.window_recordings.index(name)
@@ -191,6 +198,10 @@ def draw_validation_windows(
         axes.margins(x=0)
         axes.spines[["top", "right"]].set_visible(False)
 
+    largest_amplitude_um = max(label.A for label in dataset.labels.values()) * 1e3
+    if largest_amplitude_um > 0:
+        limit_um = _AMPLITUDES_SHOWN * largest_amplitude_um
+        all_axes[0].set_ylim(-limit_um, limit_um)
     all_axes[-1].set_xlabel("time since the recording's first event (ms)")
     handles, labels = all_axes[0].get_legend_handles_labels()
     figure.legend(handles, labels, loc="outside upper right", ncols=3, frameon=False)
